@@ -421,6 +421,42 @@ class TestGedcomUtils(unittest.TestCase):
         self.assertEqual(dates[0][1], 15)
         self.assertEqual(dates[0][2], "טו כסלו")
         self.assertEqual(dates[0][3], "Test Person - Birth: טו כסלו")
+
+    def test_process_individual_events_tracks_event_and_date_indices(self):
+        date_children = []
+        for date_value in (
+            "@#DHEBREW@ 30 KISLEV 5785",
+            "@#DHEBREW@ 30 KISLEV 5785",
+            "@#DHEBREW@ 30 KISLEV 5785",
+        ):
+            date_child = MagicMock()
+            date_child.get_tag.return_value = "DATE"
+            date_child.get_value.return_value = date_value
+            date_children.append(date_child)
+
+        first_death = MagicMock()
+        first_death.get_tag.return_value = "DEAT"
+        first_death.get_child_elements.return_value = date_children[:2]
+        second_death = MagicMock()
+        second_death.get_tag.return_value = "DEAT"
+        second_death.get_child_elements.return_value = date_children[2:]
+
+        individual = MagicMock()
+        individual.get_pointer.return_value = "@I674@"
+        individual.get_child_elements.return_value = [first_death, second_death]
+
+        dates = []
+        individual_details = {"Test Person": {}}
+        process_individual_events(individual, "Test Person", dates, individual_details)
+
+        self.assertEqual(
+            [
+                (row[7]["event_index"], row[7]["date_index"])
+                for row in dates
+            ],
+            [(1, 1), (1, 2), (2, 1)],
+        )
+        self.assertEqual(dates[0][7]["raw_date"], "@#DHEBREW@ 30 KISLEV 5785")
     
     @patch('family_tree_notifier.gedcom_utils.logger')
     def test_process_event_hebrew_date_with_gregorian_year(self, mock_logger):
