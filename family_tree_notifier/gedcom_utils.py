@@ -183,10 +183,19 @@ def process_individual_events(element, name, dates, individual_details):
     """Only birthdays and yahrzeits generate notifications."""
     individual_id = element.get_pointer()
     individual_event_tags = ["BIRT", "DEAT"]
+    event_indices = {}
     for child in element.get_child_elements():
         if child.get_tag() in individual_event_tags:
             event_type_str = child.get_tag()
-            gregorian_year = process_event(child, name, dates, event_type=event_type_str, individual_id=individual_id)
+            event_indices[event_type_str] = event_indices.get(event_type_str, 0) + 1
+            gregorian_year = process_event(
+                child,
+                name,
+                dates,
+                event_type=event_type_str,
+                individual_id=individual_id,
+                source_event_index=event_indices[event_type_str],
+            )
             if gregorian_year:
                 if child.get_tag() == "BIRT":
                     individual_details[name]["birth_year"] = gregorian_year
@@ -205,10 +214,20 @@ def process_family_events(element, individuals, dates, family_details):
     wife_name = individuals.get(wife_id, "Unknown Wife")
     couple_name = f"{husband_name} & {wife_name}"
     family_event_tags = ["MARR", "DIV", "ANUL", "ENGA", "MARB", "MARC", "MARL", "MARS", "EVEN"]
+    event_indices = {}
     for child in element.get_child_elements():
         if child.get_tag() in family_event_tags:
             event_type_str = child.get_tag()
-            gregorian_year = process_event(child, couple_name, dates, event_type=event_type_str, husband_id=husband_id, wife_id=wife_id)
+            event_indices[event_type_str] = event_indices.get(event_type_str, 0) + 1
+            gregorian_year = process_event(
+                child,
+                couple_name,
+                dates,
+                event_type=event_type_str,
+                husband_id=husband_id,
+                wife_id=wife_id,
+                source_event_index=event_indices[event_type_str],
+            )
             if couple_name not in family_details:
                 family_details[couple_name] = {}
             if child.get_tag() in ["DIV", "ANUL"]:
@@ -219,10 +238,21 @@ def process_family_events(element, individuals, dates, family_details):
                 elif child.get_tag() == "DIV":
                     family_details[couple_name]['divorce_year'] = gregorian_year
 
-def process_event(event_element, name, dates, event_type=None, individual_id=None, husband_id=None, wife_id=None):
+def process_event(
+    event_element,
+    name,
+    dates,
+    event_type=None,
+    individual_id=None,
+    husband_id=None,
+    wife_id=None,
+    source_event_index=None,
+):
     gregorian_year = None
+    date_index = 0
     for child in event_element.get_child_elements():
         if child.get_tag() == "DATE":
+            date_index += 1
             date_str = child.get_value()
             paren_match = re.search(r'\((.*?)\)', date_str)
             if paren_match:
@@ -277,7 +307,22 @@ def process_event(event_element, name, dates, event_type=None, individual_id=Non
                 event_tag_name = event_type or event_element.get_tag()
                 hebrew_month_name = HEBREW_MONTH_NAMES_FULL.get(month_num, "")
                 hebrew_date_formatted = f"{get_hebrew_day_string(day)} {hebrew_month_name}"
-                dates.append((month_num, day, hebrew_date_formatted, f"{name} - {event_tag_name}: {hebrew_date_formatted}", individual_id, husband_id, wife_id))
+                source_info = {
+                    "event_tag": event_tag_name,
+                    "event_index": source_event_index,
+                    "date_index": date_index,
+                    "raw_date": date_str,
+                }
+                dates.append((
+                    month_num,
+                    day,
+                    hebrew_date_formatted,
+                    f"{name} - {event_tag_name}: {hebrew_date_formatted}",
+                    individual_id,
+                    husband_id,
+                    wife_id,
+                    source_info,
+                ))
             else:
                 logger.debug(f"Month abbreviation '{month_abbr}' not found in HEBREW_MONTHS_MAP.")
     return gregorian_year
@@ -330,23 +375,28 @@ def process_gedcom_file(file_path, output_csv_file, lang="he"):
                 family_details[couple_name]["wife_death_year"] = wife_death_year
     dates.sort(key=lambda x: (x[0], x[1]))
     csv_data_rows = []
-    for _, _, original_date_str_parsed, output_str, individual_id, husband_id, wife_id in dates:
+    processed_rows = []
+    for _, _, original_date_str_parsed, output_str, individual_id, husband_id, wife_id, source_info in dates:
         try:
             name, event_description = output_str.split(" - ", 1)
             event_type = event_description.split(":")[0].strip()
             id_to_write = individual_id if individual_id else (husband_id if husband_id else (wife_id if wife_id else ""))
             if event_type == "MARR" and husband_id and wife_id:
                 id_to_write = f"{husband_id},{wife_id}"
-            csv_data_rows.append([original_date_str_parsed, name, event_type, id_to_write])
+            row = [original_date_str_parsed, name, event_type, id_to_write]
+            csv_data_rows.append(row)
+            processed_rows.append((*row, source_info))
         except ValueError:
             logger.warning(f"Could not parse output string for CSV: {output_str}")
-            csv_data_rows.append([original_date_str_parsed, "Error in processing", "Error", ""])
+            row = [original_date_str_parsed, "Error in processing", "Error", ""]
+            csv_data_rows.append(row)
+            processed_rows.append((*row, source_info))
     with open(output_csv_file, 'w', newline='', encoding='utf-8') as csvfile:
         csv_writer = csv.writer(csvfile)
         csv_writer.writerow(["Date", "Name", "Event", "ID"])
         csv_writer.writerows(csv_data_rows)
     logger.info(f"Data successfully written to {output_csv_file}")
-    return csv_data_rows, individual_details, family_details
+    return processed_rows, individual_details, family_details
 
 def convert_keys_to_strings(some_dict):
     return {str(k): v for k, v in some_dict.items()}

@@ -92,16 +92,18 @@ def find_relevant_hebrew_dates(processed_gedcom_rows, target_hebrew_dates_map, h
 
     for row in processed_gedcom_rows:
         if has_id_column:
-            if len(row) != 4:
+            if len(row) not in (4, 5):
                 logging.warning(f"Skipping row with unexpected number of elements: {row}")
                 continue
-            original_date_str_parsed, name, event_type, gedcom_id = row
+            original_date_str_parsed, name, event_type, gedcom_id = row[:4]
+            source_info = row[4] if len(row) == 5 else None
         else:
             if len(row) != 3:
                 logging.warning(f"Skipping row with unexpected number of elements: {row}")
                 continue
             original_date_str_parsed, name, event_type = row
             gedcom_id = None
+            source_info = None
 
         logging.debug(f"Processing GEDCOM date: {original_date_str_parsed}")
         parts = original_date_str_parsed.split()
@@ -130,7 +132,17 @@ def find_relevant_hebrew_dates(processed_gedcom_rows, target_hebrew_dates_map, h
 
         if hebrew_date_tuple in target_hebrew_dates_map:
             gregorian_date = target_hebrew_dates_map[hebrew_date_tuple]
-            logging.info(f"Found relevant date: {original_date_str_parsed} ({name} - {event_type}) matches {gregorian_date}")
+            source_description = ""
+            if source_info:
+                source_description = (
+                    f"; source={gedcom_id} {source_info['event_tag']}"
+                    f" #{source_info['event_index']} DATE #{source_info['date_index']}"
+                    f" raw={source_info['raw_date']!r}"
+                )
+            logging.info(
+                f"Found relevant date: {original_date_str_parsed} "
+                f"({name} - {event_type}) matches {gregorian_date}{source_description}"
+            )
 
             if has_id_column:
                 relevant_dates.append((gregorian_date, original_date_str_parsed, name, event_type, gedcom_id))
