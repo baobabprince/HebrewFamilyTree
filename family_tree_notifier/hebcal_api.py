@@ -84,11 +84,22 @@ def get_hebrew_date_range_api(start_gregorian_date, num_days):
 
 def find_relevant_hebrew_dates(processed_gedcom_rows, target_hebrew_dates_map, has_id_column=False):
     """
-    Filters GEDCOM processed dates to find those matching the target Hebrew date range.
+    Filters GEDCOM dates to the target range and removes duplicate matches for
+    the same GEDCOM entity, event type, and Hebrew day.
     Returns a list of tuples based on `has_id_column`.
     """
     relevant_dates = []
+    seen_events = {}
     logging.debug(f"Target Hebrew dates map (keys): {target_hebrew_dates_map.keys()}")
+
+    def describe_source(source_id, event_type, source_info):
+        if not source_info:
+            return f"{source_id} {event_type}"
+        return (
+            f"{source_id} {source_info['event_tag']}"
+            f" #{source_info['event_index']} DATE #{source_info['date_index']}"
+            f" raw={source_info['raw_date']!r}"
+        )
 
     for row in processed_gedcom_rows:
         if has_id_column:
@@ -132,13 +143,22 @@ def find_relevant_hebrew_dates(processed_gedcom_rows, target_hebrew_dates_map, h
 
         if hebrew_date_tuple in target_hebrew_dates_map:
             gregorian_date = target_hebrew_dates_map[hebrew_date_tuple]
+            event_key = (gedcom_id or name, event_type, hebrew_date_tuple)
+
+            if event_key in seen_events:
+                previous_id, previous_source = seen_events[event_key]
+                logging.info(
+                    f"Skipping duplicate relevant date: {original_date_str_parsed} "
+                    f"({name} - {event_type}) matches {gregorian_date}; "
+                    f"source={describe_source(gedcom_id, event_type, source_info)} duplicates "
+                    f"source={describe_source(previous_id, event_type, previous_source)}"
+                )
+                continue
+
+            seen_events[event_key] = (gedcom_id, source_info)
             source_description = ""
             if source_info:
-                source_description = (
-                    f"; source={gedcom_id} {source_info['event_tag']}"
-                    f" #{source_info['event_index']} DATE #{source_info['date_index']}"
-                    f" raw={source_info['raw_date']!r}"
-                )
+                source_description = f"; source={describe_source(gedcom_id, event_type, source_info)}"
             logging.info(
                 f"Found relevant date: {original_date_str_parsed} "
                 f"({name} - {event_type}) matches {gregorian_date}{source_description}"

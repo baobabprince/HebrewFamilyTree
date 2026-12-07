@@ -69,7 +69,7 @@ class TestHebcalApi(unittest.TestCase):
         # Assert the expected outcome
         self.assertEqual(result, "Parashat Vayechi")
 
-    def test_relevant_date_logs_identify_each_gedcom_source(self):
+    def test_relevant_dates_drop_duplicate_events_for_same_person_and_date(self):
         source_rows = [
             (
                 "ל כסלו",
@@ -79,7 +79,7 @@ class TestHebcalApi(unittest.TestCase):
                 {
                     "event_tag": "DEAT",
                     "event_index": 1,
-                    "date_index": 1,
+                    "date_index": 2,
                     "raw_date": "@#DHEBREW@ 30 KISLEV 5785",
                 },
             ),
@@ -88,6 +88,30 @@ class TestHebcalApi(unittest.TestCase):
                 "Test Person",
                 "DEAT",
                 "@I674@",
+                {
+                    "event_tag": "DEAT",
+                    "event_index": 2,
+                    "date_index": 2,
+                    "raw_date": "@#DHEBREW@ 30 KISLEV 5785",
+                },
+            ),
+            (
+                "ל כסלו",
+                "Test Person",
+                "BIRT",
+                "@I674@",
+                {
+                    "event_tag": "BIRT",
+                    "event_index": 1,
+                    "date_index": 2,
+                    "raw_date": "@#DHEBREW@ 30 KISLEV 5785",
+                },
+            ),
+            (
+                "ל כסלו",
+                "Another Person",
+                "DEAT",
+                "@I675@",
                 {
                     "event_tag": "DEAT",
                     "event_index": 1,
@@ -104,9 +128,44 @@ class TestHebcalApi(unittest.TestCase):
                 has_id_column=True,
             )
 
-        self.assertEqual(len(results), 2)
-        self.assertIn("@I674@ DEAT #1 DATE #1", captured.output[0])
-        self.assertIn("@I674@ DEAT #1 DATE #2", captured.output[1])
+        self.assertEqual(len(results), 3)
+        self.assertEqual([result[3] for result in results], ["DEAT", "BIRT", "DEAT"])
+        self.assertIn("@I674@ DEAT #1 DATE #2", captured.output[0])
+        self.assertIn("Skipping duplicate relevant date", captured.output[1])
+        self.assertIn("@I674@ DEAT #2 DATE #2", captured.output[1])
+        self.assertIn("duplicates source=@I674@ DEAT #1 DATE #2", captured.output[1])
+
+    def test_duplicate_suppression_covers_all_gedcom_event_types(self):
+        individual_events = ("BIRT", "DEAT")
+        family_events = ("MARR", "DIV", "ANUL", "ENGA", "MARB", "MARC", "MARL", "MARS", "EVEN")
+        source_rows = []
+
+        for event_type in individual_events + family_events:
+            if event_type in individual_events:
+                name, gedcom_id = "Test Person", "@I674@"
+            else:
+                name, gedcom_id = "Test Couple", "@I1@,@I2@"
+            source_rows.extend([
+                ("ל כסלו", name, event_type, gedcom_id),
+                ("ל כסלו", name, event_type, gedcom_id),
+            ])
+
+        with self.assertLogs(level="INFO") as captured:
+            results = find_relevant_hebrew_dates(
+                source_rows,
+                {(3, 30): date(2026, 12, 10)},
+                has_id_column=True,
+            )
+
+        self.assertEqual(len(results), len(individual_events) + len(family_events))
+        self.assertEqual(
+            {result[3] for result in results},
+            set(individual_events + family_events),
+        )
+        self.assertEqual(
+            sum("Skipping duplicate relevant date" in line for line in captured.output),
+            len(individual_events) + len(family_events),
+        )
 
 if __name__ == '__main__':
     unittest.main()
