@@ -50,6 +50,8 @@ class TestMain(unittest.TestCase):
         self.assertIn("🎂", issue_body)
         self.assertIn("(גיל 34)", issue_body)
         self.assertNotIn("🕯️", issue_body)
+        self.assertIn("אירועים קרובים", issue_body)
+        self.assertIn("2024-01-01", issue_body)
 
     def test_build_issue_body_yahrzeit(self):
         # Mock data for a yahrzeit
@@ -152,6 +154,34 @@ class TestMain(unittest.TestCase):
         # Assertions: Anniversary should be skipped for divorced couples
         self.assertNotIn("💑", issue_body)
         self.assertNotIn("John Doe & Jane Doe", issue_body)
+
+    def test_build_issue_body_groups_events_by_day(self):
+        enriched_list = [
+            (1, ['@I1@'], date(2024, 1, 1), 'א׳ בטבת', 'Jane Doe', 'BIRT'),
+            (2, ['@I2@'], date(2024, 1, 1), 'א׳ בטבת', 'John Doe', 'BIRT'),
+        ]
+        id2name = {'@I1@': 'Jane Doe', '@I2@': 'John Doe'}
+        parser = Mock()
+        individual_details = {
+            'Jane Doe': {'birth_year': 1990, 'death_year': None},
+            'John Doe': {'birth_year': 1980, 'death_year': None},
+        }
+
+        issue_body = build_issue_body(
+            enriched_list,
+            id2name,
+            date(2024, 1, 1),
+            0,
+            '@I3@',
+            parser,
+            individual_details,
+            {},
+            lang="he",
+        )
+
+        self.assertEqual(issue_body.count("#### **יום שני, 2024-01-01**"), 1)
+        self.assertIn("Jane Doe", issue_body)
+        self.assertIn("John Doe", issue_body)
 
     def test_build_issue_body_english_translation(self):
         # Mock data for a living person's birthday in English

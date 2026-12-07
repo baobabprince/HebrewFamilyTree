@@ -211,118 +211,157 @@ def build_issue_body(enriched_list, id2name, today_gregorian, distance_threshold
     # sort by date (closest first), then by distance
     enriched_list.sort(key=lambda t: (t[2], t[0]))
 
+    visible_events = []
     for item in enriched_list:
-        # Support both legacy 6-tuples and new 7-tuples that include gedcom_id
-        if len(item) >= 7:
-            dist, path, gregorian_date, original_date_str_parsed, name, event_type, gedcom_id = item[:7]
-        else:
-            dist, path, gregorian_date, original_date_str_parsed, name, event_type = item[:6]
-            gedcom_id = path[-1] if path else None
-
-        hebrew_weekday = get_translation(lang, gregorian_date.strftime('%A').lower())
-        event_name = get_translation(lang, event_type.lower())
-
-        # --- Emojis and Age ---
-        emoji = ""
-        age_str = ""
-        if event_type == "BIRT":
-            details = individual_details.get(name, {})
-            birth_year = details.get("birth_year")
-            death_year = details.get("death_year")
-            gender = details.get("gender", "M")
-
-            if death_year and birth_year:
-                # Deceased person's birthday
-                emoji = "🕯️"
-                age_at_death = death_year - birth_year
-                years_since_birth = gregorian_date.year - birth_year
-                key = "deceased_birthday_age_details_female" if gender == "F" else "deceased_birthday_age_details_male"
-                age_str = get_translation(lang, key, age_at_death=age_at_death, years_since_birth=years_since_birth)
-            elif birth_year:
-                # Living person's birthday
-                emoji = "🎂"
-                age = gregorian_date.year - birth_year
-                age_str = get_translation(lang, "birthday_age", age=age)
-            else:
-                # Birthday event, but no birth year data
-                emoji = "🎂"
-
-        elif event_type == "DEAT":
-            emoji = "🪦"
-            details = individual_details.get(name, {})
-            birth_year = details.get("birth_year")
-            death_year = details.get("death_year")
-            gender = details.get("gender", "M")
-
-            if death_year:
-                years_since_death = gregorian_date.year - death_year
-                if birth_year:
-                    age_at_death = death_year - birth_year
-                    key = "yahrzeit_age_details_female" if gender == "F" else "yahrzeit_age_details_male"
-                    age_str = get_translation(lang, key, age_at_death=age_at_death, years_since_death=years_since_death)
-                else:
-                    key = "yahrzeit_years_only_female" if gender == "F" else "yahrzeit_years_only_male"
-                    age_str = get_translation(lang, key, years_since_death=years_since_death)
-        elif event_type == "MARR":
+        event_type = item[5]
+        if event_type == "MARR":
+            name = item[4]
             family_info = family_details.get(name, {})
-            is_divorced = family_info.get("is_divorced", False) or family_info.get("divorce_year") is not None
-            if is_divorced:
+            if family_info.get("is_divorced", False) or family_info.get("divorce_year") is not None:
                 continue
+        visible_events.append(item)
 
-            emoji = "💑"
-            marriage_year = family_info.get("marriage_year")
-            husband_death_year = family_info.get("husband_death_year")
-            wife_death_year = family_info.get("wife_death_year")
+    counts = {
+        "BIRT": sum(1 for item in visible_events if item[5] == "BIRT"),
+        "MARR": sum(1 for item in visible_events if item[5] == "MARR"),
+        "DEAT": sum(1 for item in visible_events if item[5] == "DEAT"),
+    }
+    if visible_events:
+        issue_body += get_translation(
+            lang,
+            "event_summary",
+            count=len(visible_events),
+            birthdays=counts["BIRT"],
+            anniversaries=counts["MARR"],
+            yahrzeits=counts["DEAT"],
+        )
 
-            if marriage_year:
-                if husband_death_year or wife_death_year:
-                    first_death_year = min(filter(None, [husband_death_year, wife_death_year]))
-                    if first_death_year >= marriage_year:
-                        marriage_duration = first_death_year - marriage_year
-                        age_str = get_translation(lang, "anniversary_deceased", marriage_duration=marriage_duration)
-                else:
-                    years_married = gregorian_date.year - marriage_year
-                    age_str = get_translation(lang, "anniversary_married", years_married=years_married)
+    events_by_day = {}
+    for item in visible_events:
+        gregorian_date = item[2]
+        events_by_day.setdefault(gregorian_date, []).append(item)
 
-        # Main person name → link to anafim only for tree people
-        linked_name = make_person_link(name, gedcom_id)
+    for gregorian_date, day_events in events_by_day.items():
+        hebrew_weekday = get_translation(lang, gregorian_date.strftime('%A').lower())
+        issue_body += get_translation(
+            lang,
+            "day_header",
+            hebrew_weekday=hebrew_weekday,
+            gregorian_date=gregorian_date.strftime('%Y-%m-%d'),
+        )
 
-        issue_body += get_translation(lang, "event_header", emoji=emoji, hebrew_weekday=hebrew_weekday, original_date_str_parsed=original_date_str_parsed)
-        issue_body += get_translation(lang, "event_type_label", event_name=event_name)
-        issue_body += get_translation(lang, "person_family_label", name=linked_name, age_str=age_str)
-
-        # For yahrzeits, include parents' names when available (plain text)
-        if event_type == "DEAT":
-            parents = get_parents_names(gedcom_id, parser, id2name, lang)
-            if parents:
-                issue_body += get_translation(lang, "parents_label", parents=parents)
-
-        if gedcom_id and isinstance(gedcom_id, str) and gedcom_id.startswith("people/"):
-            # Optional source contact encoded as people/xxx::Contact Name
-            if "::" in gedcom_id:
-                _, source_contact = gedcom_id.split("::", 1)
-                relationship_label = get_translation(
-                    lang, "friends_via", contact_name=source_contact
-                )
+        for item in day_events:
+            # Support both legacy 6-tuples and new 7-tuples that include gedcom_id
+            if len(item) >= 7:
+                dist, path, gregorian_date, original_date_str_parsed, name, event_type, gedcom_id = item[:7]
             else:
-                relationship_label = get_translation(lang, "friends")
-            issue_body += get_translation(lang, "path_label", readable_path=relationship_label)
-        elif person_id and dist is not None and dist > distance_threshold and path:
-            path_parts = []
-            reversed_path = list(reversed(path))
-            for i in range(len(reversed_path) - 1):
-                p1_id = reversed_path[i]
-                p2_id = reversed_path[i+1]
-                p1_name = id2name.get(p1_id, p1_id)
-                relationship = get_relationship(p1_id, p2_id, parser, lang)
-                path_parts.append(f"{p1_name} ({relationship})")
+                dist, path, gregorian_date, original_date_str_parsed, name, event_type = item[:6]
+                gedcom_id = path[-1] if path else None
 
-            last_id = reversed_path[-1]
-            last_name = id2name.get(last_id, last_id)
-            path_parts.append(last_name)
-            readable_path = " ".join(path_parts)
-            issue_body += get_translation(lang, "distance_label", dist=dist)
-            issue_body += get_translation(lang, "path_label", readable_path=readable_path)
-        issue_body += "\n"
+            event_name = get_translation(lang, event_type.lower())
+
+            # --- Emojis and Age ---
+            emoji = ""
+            age_str = ""
+            if event_type == "BIRT":
+                details = individual_details.get(name, {})
+                birth_year = details.get("birth_year")
+                death_year = details.get("death_year")
+                gender = details.get("gender", "M")
+
+                if death_year and birth_year:
+                    emoji = "🕯️"
+                    age_at_death = death_year - birth_year
+                    years_since_birth = gregorian_date.year - birth_year
+                    key = "deceased_birthday_age_details_female" if gender == "F" else "deceased_birthday_age_details_male"
+                    age_str = get_translation(lang, key, age_at_death=age_at_death, years_since_birth=years_since_birth)
+                elif birth_year:
+                    emoji = "🎂"
+                    age = gregorian_date.year - birth_year
+                    age_str = get_translation(lang, "birthday_age", age=age)
+                else:
+                    emoji = "🎂"
+
+            elif event_type == "DEAT":
+                emoji = "🪦"
+                details = individual_details.get(name, {})
+                birth_year = details.get("birth_year")
+                death_year = details.get("death_year")
+                gender = details.get("gender", "M")
+
+                if death_year:
+                    years_since_death = gregorian_date.year - death_year
+                    if birth_year:
+                        age_at_death = death_year - birth_year
+                        key = "yahrzeit_age_details_female" if gender == "F" else "yahrzeit_age_details_male"
+                        age_str = get_translation(lang, key, age_at_death=age_at_death, years_since_death=years_since_death)
+                    else:
+                        key = "yahrzeit_years_only_female" if gender == "F" else "yahrzeit_years_only_male"
+                        age_str = get_translation(lang, key, years_since_death=years_since_death)
+            elif event_type == "MARR":
+                family_info = family_details.get(name, {})
+                is_divorced = family_info.get("is_divorced", False) or family_info.get("divorce_year") is not None
+                if is_divorced:
+                    continue
+
+                emoji = "💑"
+                marriage_year = family_info.get("marriage_year")
+                husband_death_year = family_info.get("husband_death_year")
+                wife_death_year = family_info.get("wife_death_year")
+
+                if marriage_year:
+                    if husband_death_year or wife_death_year:
+                        first_death_year = min(filter(None, [husband_death_year, wife_death_year]))
+                        if first_death_year >= marriage_year:
+                            marriage_duration = first_death_year - marriage_year
+                            age_str = get_translation(lang, "anniversary_deceased", marriage_duration=marriage_duration)
+                    else:
+                        years_married = gregorian_date.year - marriage_year
+                        age_str = get_translation(lang, "anniversary_married", years_married=years_married)
+
+            linked_name = make_person_link(name, gedcom_id)
+
+            issue_body += get_translation(
+                lang,
+                "event_header",
+                emoji=emoji,
+            )
+            issue_body += get_translation(
+                lang,
+                "hebrew_date_label",
+                original_date_str_parsed=original_date_str_parsed,
+            )
+            issue_body += get_translation(lang, "event_type_label", event_name=event_name)
+            issue_body += get_translation(lang, "person_family_label", name=linked_name, age_str=age_str)
+
+            if event_type == "DEAT":
+                parents = get_parents_names(gedcom_id, parser, id2name, lang)
+                if parents:
+                    issue_body += get_translation(lang, "parents_label", parents=parents)
+
+            if gedcom_id and isinstance(gedcom_id, str) and gedcom_id.startswith("people/"):
+                if "::" in gedcom_id:
+                    _, source_contact = gedcom_id.split("::", 1)
+                    relationship_label = get_translation(lang, "friends_via", contact_name=source_contact)
+                else:
+                    relationship_label = get_translation(lang, "friends")
+                issue_body += get_translation(lang, "path_label", readable_path=relationship_label)
+            elif person_id and dist is not None and dist > distance_threshold and path:
+                path_parts = []
+                reversed_path = list(reversed(path))
+                for i in range(len(reversed_path) - 1):
+                    p1_id = reversed_path[i]
+                    p2_id = reversed_path[i+1]
+                    p1_name = id2name.get(p1_id, p1_id)
+                    relationship = get_relationship(p1_id, p2_id, parser, lang)
+                    path_parts.append(f"{p1_name} ({relationship})")
+
+                last_id = reversed_path[-1]
+                last_name = id2name.get(last_id, last_id)
+                path_parts.append(last_name)
+                readable_path = " ".join(path_parts)
+                issue_body += get_translation(lang, "distance_label", dist=dist)
+                issue_body += get_translation(lang, "path_label", readable_path=readable_path)
+            issue_body += "\n"
 
     return issue_body
