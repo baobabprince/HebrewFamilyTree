@@ -188,6 +188,9 @@ def _parse_single_line_for_date(line_clean):
             except ValueError:
                 day_idx = -1
 
+    # Same-line subject only (words before the day token), e.g. "נטע א ניסן".
+    # Do NOT pull names from adjacent lines — that invented dates for people
+    # who only appeared as a bare name in the note (e.g. אלישבע).
     if not subject_name and day_idx > 0:
         name_words = words[:day_idx]
         while name_words and name_words[0] in _RELATIONSHIP_PREFIXES:
@@ -249,37 +252,26 @@ def _parse_gregorian_partial_date(line_clean):
 
 
 def parse_hebrew_date_and_event_type_from_note(note_text):
+    """
+    Parse Hebrew dates from a contact note.
+
+    Only same-line subjects are accepted:
+      - "נטע - א ניסן"
+      - "נטע א ניסן"
+      - "א ניסן"  (no subject → attributed to the contact later)
+
+    Bare names on neighboring lines are ignored so people without a date
+    never inherit someone else's (or the contact's) date.
+    """
     if not note_text:
         return []
     results = []
     lines = [l.strip() for l in note_text.splitlines() if l.strip()]
-    i = 0
-    while i < len(lines):
-        line = lines[i]
+    for line in lines:
         parsed = _parse_single_line_for_date(line)
         if parsed:
             month_num, day, formatted_date, event_type, subject_name = parsed
-            if not subject_name:
-                if i + 1 < len(lines):
-                    nxt = lines[i + 1]
-                    if not _parse_single_line_for_date(nxt) and not _is_relationship_label(nxt):
-                        subject_name = nxt
-                        i += 1
-                if not subject_name and i > 0:
-                    prev = lines[i - 1]
-                    if not _parse_single_line_for_date(prev) and not _is_relationship_label(prev):
-                        subject_name = prev
             results.append((month_num, day, formatted_date, event_type, subject_name))
-        else:
-            if i + 1 < len(lines) and not _is_relationship_label(line):
-                next_parsed = _parse_single_line_for_date(lines[i + 1])
-                if next_parsed:
-                    month_num, day, formatted_date, event_type, s_name = next_parsed
-                    if not s_name:
-                        s_name = line
-                    results.append((month_num, day, formatted_date, event_type, s_name))
-                    i += 1
-        i += 1
     return results
 
 
