@@ -51,21 +51,42 @@ class TestGoogleContactsUtils(unittest.TestCase):
         self.assertEqual(subject_name, "שקד")
 
     def test_parse_hebrew_date_and_event_type_from_note_multiline_children(self):
-        note = "א ניסן התש\"ן\nנטע\nשקד - כד מנחם אב תשעט\nדרור - טו ניסן תשפב"
+        # Subjects must appear on the same line as their date.
+        # Bare names on other lines must not inherit a neighboring date.
+        note = (
+            "א ניסן התש\"ן\n"
+            "נטע\n"
+            "שקד - כד מנחם אב תשעט\n"
+            "דרור - טו ניסן תשפב"
+        )
         parsed = parse_hebrew_date_and_event_type_from_note(note)
         self.assertEqual(len(parsed), 3)
 
-        self.assertEqual(parsed[0][0], 7) # Nisan
+        # Date-only line → no subject (attributed to the contact later)
+        self.assertEqual(parsed[0][0], 7)  # Nisan
         self.assertEqual(parsed[0][1], 1)
-        self.assertEqual(parsed[0][4], "נטע")
+        self.assertIsNone(parsed[0][4])
 
-        self.assertEqual(parsed[1][0], 11) # Av
+        self.assertEqual(parsed[1][0], 11)  # Av
         self.assertEqual(parsed[1][1], 24)
         self.assertEqual(parsed[1][4], "שקד")
 
-        self.assertEqual(parsed[2][0], 7) # Nisan
+        self.assertEqual(parsed[2][0], 7)  # Nisan
         self.assertEqual(parsed[2][1], 15)
         self.assertEqual(parsed[2][4], "דרור")
+
+    def test_bare_name_does_not_inherit_adjacent_date(self):
+        # Regression: אלישבע had no date but was assigned א טבת from a
+        # neighboring line in אחינעם מיוחס's contact note.
+        note = "א טבת\nאלישבע\nשקד - כד מנחם אב"
+        parsed = parse_hebrew_date_and_event_type_from_note(note)
+        subjects = [p[4] for p in parsed]
+        self.assertNotIn("אלישבע", subjects)
+        self.assertIn("שקד", subjects)
+        # א טבת has no same-line subject
+        tevet = [p for p in parsed if p[0] == 4 and p[1] == 1]
+        self.assertEqual(len(tevet), 1)
+        self.assertIsNone(tevet[0][4])
 
     @patch('family_tree_notifier.google_contacts_utils.get_people_service')
     def test_get_upcoming_contact_events(self, mock_get_people_service):
