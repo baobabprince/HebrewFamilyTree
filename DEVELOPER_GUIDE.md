@@ -38,12 +38,13 @@ All core logic resides within the `family_tree_notifier/` package:
 
 -   **`enriched_list`**: This is a key data structure in `main.py`. It is a list of tuples, where each tuple represents an upcoming event and has the following structure:
     ```python
-    (distance, path, gregorian_date, hebrew_date_str, name, event_type)
+    (distance, path, gregorian_date, hebrew_date_str, name, event_type, gedcom_id)
     ```
--   **`individual_details`**: A dictionary that stores the birth and death years for each individual, used for age calculations. The structure is:
+-   **`individual_details`**: A dictionary that stores the birth and death years (and gender/display name) for each individual, used for age calculations. **Keyed by GEDCOM pointer** so two people with the same display name keep separate years:
     ```python
-    {'Full Name': {'birth_year': 1950, 'death_year': 2020}}
+    {'@I1@': {'birth_year': 1950, 'death_year': 2020, 'gender': 'M', 'name': 'יעקב בן זמרה'}}
     ```
+    Lookup in issue generation prefers the ID; a name-keyed fallback remains for legacy/tests.
 -   **NetworkX Graph (`G`)**: The family tree is represented as a `networkx.Graph` object, where nodes are individual IDs (e.g., `'@I1@'`) and edges represent direct relationships (spouse-spouse, parent-child).
 
 ## Development Setup
