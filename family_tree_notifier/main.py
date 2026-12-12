@@ -184,7 +184,11 @@ def main():
     gedcom_parser.parse_file(FIXED_GEDCOM_FILE)
     G, id2name = build_graph(FIXED_GEDCOM_FILE, lang=lang)
 
-    tree_person_names = set(individual_details.keys())
+    # individual_details is now keyed by GEDCOM ID; extract display names for dedupe
+    tree_person_names = set()
+    for details in individual_details.values():
+        if isinstance(details, dict) and details.get("name"):
+            tree_person_names.add(details["name"])
     tree_person_names.update(id2name.values())
     for row in processed_rows:
         if isinstance(row, dict):

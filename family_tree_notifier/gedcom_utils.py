@@ -180,7 +180,11 @@ def get_all_individuals_names(root_elements, lang="he"):
     return results
 
 def process_individual_events(element, name, dates, individual_details):
-    """Only birthdays and yahrzeits generate notifications."""
+    """Only birthdays and yahrzeits generate notifications.
+
+    individual_details is keyed by GEDCOM pointer (ID), not by display name,
+    so two people with the same name keep separate birth/death years.
+    """
     individual_id = element.get_pointer()
     individual_event_tags = ["BIRT", "DEAT"]
     event_indices = {}
@@ -196,11 +200,11 @@ def process_individual_events(element, name, dates, individual_details):
                 individual_id=individual_id,
                 source_event_index=event_indices[event_type_str],
             )
-            if gregorian_year:
+            if gregorian_year and individual_id in individual_details:
                 if child.get_tag() == "BIRT":
-                    individual_details[name]["birth_year"] = gregorian_year
+                    individual_details[individual_id]["birth_year"] = gregorian_year
                 elif child.get_tag() == "DEAT":
-                    individual_details[name]["death_year"] = gregorian_year
+                    individual_details[individual_id]["death_year"] = gregorian_year
 
 def process_family_events(element, individuals, dates, family_details):
     husband_id = None
@@ -339,6 +343,7 @@ def process_gedcom_file(file_path, output_csv_file, lang="he"):
     id2names = get_all_individuals_names(root_child_elements, lang=lang)
     dates = []
     individuals = {}
+    # Keyed by GEDCOM pointer so duplicate display names keep separate years
     individual_details = {}
     family_details = {}
     for element in root_child_elements:
@@ -348,7 +353,12 @@ def process_gedcom_file(file_path, output_csv_file, lang="he"):
             name = name_info["display"]
             individuals[individual_id] = name
             gender = element.get_gender()
-            individual_details[name] = {"birth_year": None, "death_year": None, "gender": gender}
+            individual_details[individual_id] = {
+                "birth_year": None,
+                "death_year": None,
+                "gender": gender,
+                "name": name,
+            }
     for element in root_child_elements:
         if element.get_tag() == "INDI":
             name = individuals.get(element.get_pointer(), "Unknown Individual")
@@ -367,8 +377,9 @@ def process_gedcom_file(file_path, output_csv_file, lang="he"):
             wife_name = individuals.get(wife_id)
             if husband_name and wife_name:
                 couple_name = f"{husband_name} & {wife_name}"
-                husband_death_year = individual_details.get(husband_name, {}).get("death_year")
-                wife_death_year = individual_details.get(wife_name, {}).get("death_year")
+                # Look up by ID (not by name) so duplicate names don't collide
+                husband_death_year = individual_details.get(husband_id, {}).get("death_year")
+                wife_death_year = individual_details.get(wife_id, {}).get("death_year")
                 if couple_name not in family_details:
                     family_details[couple_name] = {}
                 family_details[couple_name]["husband_death_year"] = husband_death_year

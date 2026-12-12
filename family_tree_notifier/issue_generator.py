@@ -171,6 +171,22 @@ def get_parents_names(person_id, parser: Parser, id2name, lang="he"):
     return ", ".join(parent_names)
 
 
+def _get_individual_details(individual_details, name, gedcom_id):
+    """
+    Look up birth/death/gender for a person.
+
+    Prefer the GEDCOM ID (so duplicate names do not collide). Fall back to
+    display name only for legacy callers or contact events that have no ID.
+    """
+    if gedcom_id and isinstance(gedcom_id, str) and "," not in gedcom_id and not gedcom_id.startswith("people/"):
+        details = individual_details.get(gedcom_id)
+        if details is not None:
+            return details
+    # Fallback: by name (or for contacts). When details are keyed by ID this
+    # will usually miss, which is fine — age will simply be omitted.
+    return individual_details.get(name, {})
+
+
 def build_issue_body(enriched_list, id2name, today_gregorian, distance_threshold, person_id, parser, individual_details, family_details, lang="he"):
     """
     Constructs the Markdown body for the GitHub issue.
@@ -197,6 +213,7 @@ def build_issue_body(enriched_list, id2name, today_gregorian, distance_threshold
                          are calculated.
         parser (Parser): The initialized GEDCOM parser instance.
         individual_details (dict): A dictionary with birth/death years for age calculation.
+                                   Prefer keyed by GEDCOM ID; name-keyed is accepted as fallback.
         family_details (dict): A dictionary with marriage years for anniversary calculation.
 
     Returns:
@@ -264,7 +281,7 @@ def build_issue_body(enriched_list, id2name, today_gregorian, distance_threshold
             emoji = ""
             age_str = ""
             if event_type == "BIRT":
-                details = individual_details.get(name, {})
+                details = _get_individual_details(individual_details, name, gedcom_id)
                 birth_year = details.get("birth_year")
                 death_year = details.get("death_year")
                 gender = details.get("gender", "M")
@@ -284,7 +301,7 @@ def build_issue_body(enriched_list, id2name, today_gregorian, distance_threshold
 
             elif event_type == "DEAT":
                 emoji = "🪦"
-                details = individual_details.get(name, {})
+                details = _get_individual_details(individual_details, name, gedcom_id)
                 birth_year = details.get("birth_year")
                 death_year = details.get("death_year")
                 gender = details.get("gender", "M")
