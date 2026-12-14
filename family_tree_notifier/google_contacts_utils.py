@@ -11,6 +11,7 @@ from googleapiclient.errors import HttpError
 
 from .constants import HEBREW_MONTHS_MAP, HEBREW_MONTH_NAMES_FULL, HEBREW_DAY_TO_NUM
 from .gedcom_utils import get_hebrew_day_string
+from .phone_utils import primary_phone
 
 SCOPES = [
     'https://www.googleapis.com/auth/drive.readonly',
@@ -85,7 +86,7 @@ def get_people_service():
 def _strip_optional_hebrew_year(words):
     if not words:
         return words
-    last = words[-1].replace('"', '').replace("'", "").replace('׳', '').replace('״', '')
+    last = words[-1].replace('\"', '').replace("'", "").replace('׳', '').replace('״', '')
     if last.isdigit() and len(last) == 4:
         return words[:-1]
     if last.startswith('ת') and len(last) >= 3:
@@ -110,12 +111,12 @@ def _is_relationship_label(text):
 def _parse_month_day_only(text):
     words = _strip_optional_hebrew_year(text.split())
     for i, w in enumerate(words):
-        clean = w.replace('"', '').replace("'", "").replace('׳', '')
+        clean = w.replace('\"', '').replace("'", "").replace('׳', '')
         cand = clean[1:] if clean.startswith('ב') and len(clean) > 2 else clean
         if cand.upper() in HEBREW_MONTHS_MAP or clean in HEBREW_MONTHS_MAP:
             return True
         if i + 1 < len(words):
-            two = f"{words[i]} {words[i+1]}".replace('"', '').replace("'", "").replace('׳', '')
+            two = f"{words[i]} {words[i+1]}".replace('\"', '').replace("'", "").replace('׳', '')
             if two.upper() in HEBREW_MONTHS_MAP or two in HEBREW_MONTHS_MAP:
                 return True
     return False
@@ -150,7 +151,7 @@ def _parse_single_line_for_date(line_clean):
     month_idx = -1
 
     for i in range(len(words) - 1):
-        candidate_raw = f"{words[i]} {words[i+1]}".replace('"', '').replace("'", "").replace('׳', '')
+        candidate_raw = f"{words[i]} {words[i+1]}".replace('\"', '').replace("'", "").replace('׳', '')
         if candidate_raw.upper() in HEBREW_MONTHS_MAP:
             month_num = HEBREW_MONTHS_MAP[candidate_raw.upper()]
             month_idx = i
@@ -162,7 +163,7 @@ def _parse_single_line_for_date(line_clean):
 
     if month_num is None:
         for i in range(len(words)):
-            clean_word = words[i].replace('"', '').replace("'", "").replace('׳', '')
+            clean_word = words[i].replace('\"', '').replace("'", "").replace('׳', '')
             candidate_clean = clean_word[1:] if clean_word.startswith("ב") and len(clean_word) > 2 else clean_word
             if candidate_clean.upper() in HEBREW_MONTHS_MAP:
                 month_num = HEBREW_MONTHS_MAP[candidate_clean.upper()]
@@ -179,7 +180,7 @@ def _parse_single_line_for_date(line_clean):
     day = 1
     day_idx = month_idx - 1
     if month_idx > 0:
-        day_candidate_str = words[month_idx - 1].replace('"', '').replace("'", "").replace('׳', '').replace(',', '').strip()
+        day_candidate_str = words[month_idx - 1].replace('\"', '').replace("'", "").replace('׳', '').replace(',', '').strip()
         if day_candidate_str in HEBREW_DAY_TO_NUM:
             day = HEBREW_DAY_TO_NUM[day_candidate_str]
         else:
@@ -306,7 +307,7 @@ def get_upcoming_contact_events(target_hebrew_dates_map):
     contact_events = []
     seen = set()
 
-    def _add(gdate, label, display_name, event_type, resource_name, source_contact=None):
+    def _add(gdate, label, display_name, event_type, resource_name, source_contact=None, phone=None):
         id_field = resource_name
         if source_contact and source_contact != display_name:
             id_field = f"{resource_name}::{source_contact}"
@@ -314,7 +315,7 @@ def get_upcoming_contact_events(target_hebrew_dates_map):
         if key in seen:
             return
         seen.add(key)
-        contact_events.append((gdate, label, display_name, event_type, id_field))
+        contact_events.append((gdate, label, display_name, event_type, id_field, phone or ""))
 
     try:
         page_token = None
@@ -322,7 +323,7 @@ def get_upcoming_contact_events(target_hebrew_dates_map):
             results = service.people().connections().list(
                 resourceName='people/me',
                 pageSize=1000,
-                personFields='names,biographies,birthdays,events',
+                personFields='names,biographies,birthdays,events,phoneNumbers',
                 pageToken=page_token
             ).execute()
 
@@ -330,6 +331,7 @@ def get_upcoming_contact_events(target_hebrew_dates_map):
                 resource_name = person.get('resourceName', '')
                 names = person.get('names', [])
                 contact_name = names[0].get('displayName') if names else "Unknown Contact"
+                phone = primary_phone(person)
 
                 for bio in person.get('biographies', []) or []:
                     note = bio.get('value', '')
@@ -339,17 +341,17 @@ def get_upcoming_contact_events(target_hebrew_dates_map):
                         if hebrew_key in target_hebrew_dates_map:
                             gdate = target_hebrew_dates_map[hebrew_key]
                             if subject_name and not _is_relationship_label(subject_name):
-                                _add(gdate, formatted_date_str, subject_name, event_type, resource_name, source_contact=contact_name)
+                                _add(gdate, formatted_date_str, subject_name, event_type, resource_name, source_contact=contact_name, phone=phone)
                             else:
-                                _add(gdate, formatted_date_str, contact_name, event_type, resource_name)
+                                _add(gdate, formatted_date_str, contact_name, event_type, resource_name, phone=phone)
 
                     for month, day, event_type, subject_name in parse_gregorian_partial_dates_from_note(note):
                         for gdate in _match_gregorian_month_day(target_hebrew_dates_map, month, day):
                             label = f"{day:02d}/{month:02d}"
                             if subject_name and not _is_relationship_label(subject_name):
-                                _add(gdate, label, subject_name, event_type, resource_name, source_contact=contact_name)
+                                _add(gdate, label, subject_name, event_type, resource_name, source_contact=contact_name, phone=phone)
                             else:
-                                _add(gdate, label, contact_name, event_type, resource_name)
+                                _add(gdate, label, contact_name, event_type, resource_name, phone=phone)
 
                 for bday in person.get('birthdays', []) or []:
                     d = bday.get('date') or {}
@@ -357,7 +359,7 @@ def get_upcoming_contact_events(target_hebrew_dates_map):
                     if not month or not day:
                         continue
                     for gdate in _match_gregorian_month_day(target_hebrew_dates_map, int(month), int(day)):
-                        _add(gdate, f"{int(day):02d}/{int(month):02d}", contact_name, "BIRT", resource_name)
+                        _add(gdate, f"{int(day):02d}/{int(month):02d}", contact_name, "BIRT", resource_name, phone=phone)
 
                 for ev in person.get('events', []) or []:
                     d = ev.get('date') or {}
@@ -372,7 +374,7 @@ def get_upcoming_contact_events(target_hebrew_dates_map):
                     else:
                         event_type = "BIRT"
                     for gdate in _match_gregorian_month_day(target_hebrew_dates_map, int(month), int(day)):
-                        _add(gdate, f"{int(day):02d}/{int(month):02d}", contact_name, event_type, resource_name)
+                        _add(gdate, f"{int(day):02d}/{int(month):02d}", contact_name, event_type, resource_name, phone=phone)
 
             page_token = results.get('nextPageToken')
             if not page_token:
