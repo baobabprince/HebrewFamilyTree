@@ -7,21 +7,23 @@ from .phone_utils import format_tel_href
 ANAFIM_BASE = "https://baobabprince.github.io/anafim/"
 
 
-def make_person_link(name, gedcom_id=None):
+def make_person_link(name, gedcom_id=None, phone=None):
     """
-    Return a Markdown link to the person's page on anafim (GitHub Pages).
+    Return a Markdown link for the person name.
 
-    Prefer ?id= when we have a real GEDCOM pointer; otherwise use ?q= with
-    the display name so the deep-link search can still resolve the person.
-
-    For Google Contacts people (not in the GEDCOM tree), return plain text
-    with no link — they have no anafim branch page.
+    - Family-tree people: link to anafim (GitHub Pages).
+    - Google Contacts with a phone number: tel: link for quick dialing.
+    - Google Contacts without a phone: plain text (no anafim page).
     """
     if not name:
         return name or ""
 
-    # Contacts outside the family tree: no anafim link
+    # Contacts outside the family tree
     if isinstance(gedcom_id, str) and gedcom_id.startswith("people/"):
+        if phone:
+            href = format_tel_href(phone)
+            if href:
+                return f"[📞 {name}](tel:{href})"
         return str(name)
 
     use_id = (
@@ -202,8 +204,8 @@ def build_issue_body(enriched_list, id2name, today_gregorian, distance_threshold
     (GitHub Pages) when the person is in the family tree. Contacts outside
     the tree are shown as plain text with no link.
 
-    When a Google Contacts event includes a phone number, a clickable tel:
-    link is added for quick dialing on mobile.
+    When a Google Contacts event includes a phone number, the person name
+    itself is a tel: link for quick dialing on mobile.
     """
     issue_body = (
         f"## {get_translation(lang, 'upcoming_hebrew_dates')} "
@@ -325,7 +327,7 @@ def build_issue_body(enriched_list, id2name, today_gregorian, distance_threshold
                         years_married = gregorian_date.year - marriage_year
                         age_str = get_translation(lang, "anniversary_married", years_married=years_married)
 
-            linked_name = make_person_link(name, gedcom_id)
+            linked_name = make_person_link(name, gedcom_id, phone=phone)
 
             issue_body += get_translation(
                 lang,
@@ -352,13 +354,6 @@ def build_issue_body(enriched_list, id2name, today_gregorian, distance_threshold
                 else:
                     relationship_label = get_translation(lang, "friends")
                 issue_body += get_translation(lang, "path_label", readable_path=relationship_label)
-                # Clickable tel: link when Google Contacts has a phone number
-                if phone:
-                    href = format_tel_href(phone)
-                    if href:
-                        issue_body += get_translation(
-                            lang, "phone_label", phone_display=phone, phone_href=href
-                        )
             elif person_id and dist is not None and dist > distance_threshold and path:
                 path_parts = []
                 reversed_path = list(reversed(path))
