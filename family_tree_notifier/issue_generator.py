@@ -2,6 +2,7 @@ from datetime import timedelta
 from urllib.parse import quote
 from gedcom.parser import Parser
 from .localization import get_translation
+from .phone_utils import format_tel_href
 
 ANAFIM_BASE = "https://baobabprince.github.io/anafim/"
 
@@ -201,23 +202,8 @@ def build_issue_body(enriched_list, id2name, today_gregorian, distance_threshold
     (GitHub Pages) when the person is in the family tree. Contacts outside
     the tree are shown as plain text with no link.
 
-    Args:
-        enriched_list (list): A list of tuples, where each tuple contains event
-                              details: (distance, path, gregorian_date,
-                              heb_date_str, name, event_type[, gedcom_id]).
-        id2name (dict): A dictionary mapping GEDCOM pointers to display names.
-        today_gregorian (date): The current date, for the issue header.
-        distance_threshold (int): The distance beyond which the genealogical path
-                                  should be displayed.
-        person_id (str): The GEDCOM pointer ID of the person from whom distances
-                         are calculated.
-        parser (Parser): The initialized GEDCOM parser instance.
-        individual_details (dict): A dictionary with birth/death years for age calculation.
-                                   Prefer keyed by GEDCOM ID; name-keyed is accepted as fallback.
-        family_details (dict): A dictionary with marriage years for anniversary calculation.
-
-    Returns:
-        str: The formatted Markdown string for the GitHub issue body.
+    When a Google Contacts event includes a phone number, a clickable tel:
+    link is added for quick dialing on mobile.
     """
     issue_body = (
         f"## {get_translation(lang, 'upcoming_hebrew_dates')} "
@@ -268,8 +254,11 @@ def build_issue_body(enriched_list, id2name, today_gregorian, distance_threshold
         )
 
         for item in day_events:
-            # Support both legacy 6-tuples and new 7-tuples that include gedcom_id
-            if len(item) >= 7:
+            # Support legacy 6-tuples, 7-tuples (gedcom_id), and 8-tuples (phone)
+            phone = ""
+            if len(item) >= 8:
+                dist, path, gregorian_date, original_date_str_parsed, name, event_type, gedcom_id, phone = item[:8]
+            elif len(item) >= 7:
                 dist, path, gregorian_date, original_date_str_parsed, name, event_type, gedcom_id = item[:7]
             else:
                 dist, path, gregorian_date, original_date_str_parsed, name, event_type = item[:6]
@@ -363,6 +352,13 @@ def build_issue_body(enriched_list, id2name, today_gregorian, distance_threshold
                 else:
                     relationship_label = get_translation(lang, "friends")
                 issue_body += get_translation(lang, "path_label", readable_path=relationship_label)
+                # Clickable tel: link when Google Contacts has a phone number
+                if phone:
+                    href = format_tel_href(phone)
+                    if href:
+                        issue_body += get_translation(
+                            lang, "phone_label", phone_display=phone, phone_href=href
+                        )
             elif person_id and dist is not None and dist > distance_threshold and path:
                 path_parts = []
                 reversed_path = list(reversed(path))
