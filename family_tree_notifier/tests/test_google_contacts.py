@@ -99,7 +99,8 @@ class TestGoogleContactsUtils(unittest.TestCase):
                 {
                     'resourceName': 'people/c12345',
                     'names': [{'displayName': 'אבנר בן זמרה'}],
-                    'biographies': [{'value': 'שקד - כד מנחם אב תשעט'}]
+                    'biographies': [{'value': 'שקד - כד מנחם אב תשעט'}],
+                    'phoneNumbers': [{'value': '050-1234567', 'type': 'mobile'}],
                 }
             ]
         }
@@ -110,13 +111,14 @@ class TestGoogleContactsUtils(unittest.TestCase):
 
         events = get_upcoming_contact_events(target_hebrew_dates_map)
         self.assertEqual(len(events), 1)
-        greg_date, orig_str, name, event_type, resource_name = events[0]
+        greg_date, orig_str, name, event_type, resource_name, phone = events[0]
         self.assertEqual(greg_date, date(2024, 8, 28))
         self.assertEqual(orig_str, "כד אב")
         # Subject from the note is the event name; source contact is encoded in the id
         self.assertEqual(name, "שקד")
         self.assertEqual(event_type, "BIRT")
         self.assertEqual(resource_name, "people/c12345::אבנר בן זמרה")
+        self.assertEqual(phone, "050-1234567")
 
 if __name__ == '__main__':
     unittest.main()
