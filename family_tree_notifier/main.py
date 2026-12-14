@@ -95,7 +95,7 @@ def dedupe_contact_events_against_tree(events, tree_person_names):
 
     kept_contacts = []
     for contact in contact_events:
-        c_date, _, c_name, c_type, _ = contact
+        c_date, _, c_name, c_type = contact[:4]
         name_variants = _extract_contact_name_variants(c_name)
         skip = False
 
@@ -115,7 +115,7 @@ def dedupe_contact_events_against_tree(events, tree_person_names):
         # 2) Same-day / same-type duplicate against upcoming tree events
         if not skip:
             for tree in tree_events:
-                t_date, _, t_name, t_type, _ = tree
+                t_date, _, t_name, t_type = tree[:4]
                 if t_date == c_date and t_type == c_type:
                     for variant in name_variants:
                         if _names_overlap(t_name, variant):
@@ -235,7 +235,11 @@ def main():
 
     enriched = []
     for item in relevant_upcoming_dates:
-        gregorian_date, original_date_str_parsed, name, event_type, gedcom_id = item
+        phone = ""
+        if len(item) >= 6:
+            gregorian_date, original_date_str_parsed, name, event_type, gedcom_id, phone = item[:6]
+        else:
+            gregorian_date, original_date_str_parsed, name, event_type, gedcom_id = item[:5]
 
         dist = 999
         path = []
@@ -257,7 +261,7 @@ def main():
                 if dist_single is not None:
                     dist, path = dist_single, path_single
 
-        enriched.append((dist, path, gregorian_date, original_date_str_parsed, name, event_type, gedcom_id))
+        enriched.append((dist, path, gregorian_date, original_date_str_parsed, name, event_type, gedcom_id, phone))
 
     parasha = get_parasha_for_week(today_gregorian, lang, num_days)
     if event_type_filter == "DEAT":
