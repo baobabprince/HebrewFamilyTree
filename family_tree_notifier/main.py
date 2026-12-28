@@ -40,7 +40,9 @@ def _normalize_person_name(name):
 def _names_overlap(name_a, name_b):
     """
     Return True if two names likely refer to the same person.
-    Uses normalized equality or containment of significant tokens.
+
+    Prefer exact / near-exact matches. Avoid matching on a single short
+    shared token (common first names alone are too noisy).
     """
     a = _normalize_person_name(name_a)
     b = _normalize_person_name(name_b)
@@ -48,13 +50,25 @@ def _names_overlap(name_a, name_b):
         return False
     if a == b:
         return True
-    if a in b or b in a:
+    # One name fully contains the other only when both have enough substance
+    # (prevents "דוד" matching every "דוד …" and vice versa on first name alone)
+    shorter, longer = (a, b) if len(a) <= len(b) else (b, a)
+    if shorter in longer and len(shorter.split()) >= 2:
         return True
     tokens_a = set(a.split())
     tokens_b = set(b.split())
     shared = tokens_a & tokens_b
+    # Require at least two shared tokens, or one shared token that is long
+    # enough to be a distinctive surname-like token
     if len(shared) >= 2:
         return True
+    if len(shared) == 1:
+        only = next(iter(shared))
+        if len(only) >= 4 and only in tokens_a and only in tokens_b:
+            # still too weak alone for Hebrew first names; require both sides
+            # to be single-token names that equal that token (already handled
+            # by a == b). Do not match on one long token alone.
+            return False
     return False
 
 
@@ -84,11 +98,12 @@ def _is_contact_event(gedcom_id):
 
 def dedupe_contact_events_against_tree(events, tree_person_names):
     """
-    Remove Google Contacts events when the person (or subject in parentheses)
-    already exists in the GEDCOM tree, or when the same event already appears
-    from the tree on the same day.
+    Remove Google Contacts events only when the same person already has a
+    tree event on the same day with the same event type.
 
-    Tree events are preferred. Contact-only people are kept.
+    Presence of the name somewhere in the GEDCOM tree is NOT enough to drop
+    a contact event — the tree must actually contribute a matching upcoming
+    event. This keeps phone-book-only dates and contact-sourced phone links.
     """
     tree_events = [e for e in events if not _is_contact_event(e[4])]
     contact_events = [e for e in events if _is_contact_event(e[4])]
@@ -99,34 +114,21 @@ def dedupe_contact_events_against_tree(events, tree_person_names):
         name_variants = _extract_contact_name_variants(c_name)
         skip = False
 
-        # 1) Person (or child subject) already lives in the GEDCOM tree
-        for variant in name_variants:
-            for tree_name in tree_person_names:
-                if _names_overlap(variant, tree_name):
-                    skip = True
-                    logging.info(
-                        f"Skipping contact event for tree person: {c_name} "
-                        f"(matched tree name '{tree_name}', type {c_type}) on {c_date}"
-                    )
-                    break
+        # Only skip when an actual tree event matches day + type + name
+        for tree in tree_events:
+            t_date, _, t_name, t_type = tree[:4]
+            if t_date == c_date and t_type == c_type:
+                for variant in name_variants:
+                    if _names_overlap(t_name, variant):
+                        skip = True
+                        logging.info(
+                            f"Skipping contact event already in tree events: "
+                            f"{c_name} ({c_type}) on {c_date} "
+                            f"(matched tree name '{t_name}')"
+                        )
+                        break
             if skip:
                 break
-
-        # 2) Same-day / same-type duplicate against upcoming tree events
-        if not skip:
-            for tree in tree_events:
-                t_date, _, t_name, t_type = tree[:4]
-                if t_date == c_date and t_type == c_type:
-                    for variant in name_variants:
-                        if _names_overlap(t_name, variant):
-                            skip = True
-                            logging.info(
-                                f"Skipping contact event already in tree events: "
-                                f"{c_name} ({c_type}) on {c_date}"
-                            )
-                            break
-                if skip:
-                    break
 
         if not skip:
             kept_contacts.append(contact)
