@@ -43,23 +43,7 @@ def make_person_link(name, gedcom_id=None, phone=None):
 def get_relationship(p1_id, p2_id, parser: Parser, lang="he"):
     """
     Determines the direct relationship between two individuals in the family tree.
-
-    This function checks for parent-child, child-parent, and spousal relationships
-    by examining the family (`FAM`) records associated with each individual.
-
-    Args:
-        p1_id (str): The GEDCOM pointer ID of the first person.
-        p2_id (str): The GEDCOM pointer ID of the second person.
-        parser (Parser): The initialized GEDCOM parser instance containing the
-                         parsed family tree.
-
-    Returns:
-        str: A string describing the relationship (e.g., "husband (of)",
-             "father (of)", "son (of)", "relative"). Returns
-             "unknown/non-individual" if one of the IDs is not a valid
-             individual.
     """
-    # Helper to find a specific sub-element (like FAMC) by tag
     def find_sub_element(element, tag):
         for child in element.get_child_elements():
             if child.get_tag() == tag:
@@ -76,14 +60,12 @@ def get_relationship(p1_id, p2_id, parser: Parser, lang="he"):
                 wife_id = child.get_value()
         return husband_id, wife_id
 
-    # Get the individual elements
     try:
         p1 = parser.get_element_dictionary()[p1_id]
         p2 = parser.get_element_dictionary()[p2_id]
     except KeyError:
         return "unknown/non-individual"
 
-    # --- Check 1: Spouses ---
     p1_families_as_spouse = parser.get_families(p1)
     for family in p1_families_as_spouse:
         husband_id, wife_id = get_husband_and_wife_ids(family)
@@ -95,7 +77,6 @@ def get_relationship(p1_id, p2_id, parser: Parser, lang="he"):
                 else:
                     return get_translation(lang, "wife_of")
 
-    # --- Check 2: p1 is Parent of p2 (Look up p2's FAMC) ---
     p2_famc_element = find_sub_element(p2, 'FAMC')
     if p2_famc_element:
         famc_id = p2_famc_element.get_value()
@@ -109,7 +90,6 @@ def get_relationship(p1_id, p2_id, parser: Parser, lang="he"):
             if wife_id and p1.get_pointer() == wife_id:
                 return get_translation(lang, "mother_of")
 
-    # --- Check 3: p2 is Parent of p1 (Look up p1's FAMC) ---
     p1_famc_element = find_sub_element(p1, 'FAMC')
     if p1_famc_element:
         famc_id = p1_famc_element.get_value()
@@ -129,14 +109,9 @@ def get_relationship(p1_id, p2_id, parser: Parser, lang="he"):
 
 
 def get_parents_names(person_id, parser: Parser, id2name, lang="he"):
-    """
-    Returns a comma-separated string of the person's parents' display names,
-    or an empty string if parents cannot be resolved.
-    """
     if not person_id or "," in str(person_id):
         return ""
 
-    # Contact resource names are not GEDCOM IDs
     if isinstance(person_id, str) and person_id.startswith("people/"):
         return ""
 
@@ -176,20 +151,11 @@ def get_parents_names(person_id, parser: Parser, id2name, lang="he"):
 
 
 def _get_individual_details(individual_details, name, gedcom_id):
-    """
-    Look up birth/death/gender for a person.
-
-    Prefer the GEDCOM ID (so duplicate names do not collide). Fall back to
-    display name only for legacy callers or contact events that have no ID.
-    """
     if gedcom_id and isinstance(gedcom_id, str) and "," not in gedcom_id and not gedcom_id.startswith("people/"):
         details = individual_details.get(gedcom_id)
         if details is not None:
             return details
-    # Fallback: by name (or for contacts). When details are keyed by ID this
-    # will usually miss, which is fine — age will simply be omitted.
     return individual_details.get(name, {})
-
 
 
 def _elapsed_years(event_gregorian, start_gregorian_year=None, start_hebrew_year=None,
@@ -223,29 +189,12 @@ def _age_at_death(birth_gregorian_year, death_gregorian_year,
 
 
 def build_issue_body(enriched_list, id2name, today_gregorian, distance_threshold, person_id, parser, individual_details, family_details, lang="he"):
-    """
-    Constructs the Markdown body for the GitHub issue.
-
-    This function formats a list of upcoming events into a human-readable
-    Markdown string. It includes emojis, age calculations, and the genealogical
-    path from the `PERSONID` if the distance exceeds the threshold.
-
-    For yahrzeit (DEAT) events, parents' names are included when available.
-
-    Only the main person name is rendered as a Markdown link to anafim
-    (GitHub Pages) when the person is in the family tree. Contacts outside
-    the tree are shown as plain text with no link.
-
-    When a Google Contacts event includes a phone number, the person name
-    itself is a tel: link for quick dialing on mobile.
-    """
     issue_body = (
         f"## {get_translation(lang, 'upcoming_hebrew_dates')} "
         f"({today_gregorian.strftime('%Y-%m-%d')} - "
         f"{(today_gregorian + timedelta(days=7)).strftime('%Y-%m-%d')})\n\n"
     )
 
-    # sort by date (closest first), then by distance
     enriched_list.sort(key=lambda t: (t[2], t[0]))
 
     visible_events = []
@@ -288,9 +237,11 @@ def build_issue_body(enriched_list, id2name, today_gregorian, distance_threshold
         )
 
         for item in day_events:
-            # Support legacy 6-tuples, 7-tuples (gedcom_id), and 8-tuples (phone)
             phone = ""
-            if len(item) >= 8:
+            origin_hebrew_year = None
+            if len(item) >= 9:
+                dist, path, gregorian_date, original_date_str_parsed, name, event_type, gedcom_id, phone, origin_hebrew_year = item[:9]
+            elif len(item) >= 8:
                 dist, path, gregorian_date, original_date_str_parsed, name, event_type, gedcom_id, phone = item[:8]
             elif len(item) >= 7:
                 dist, path, gregorian_date, original_date_str_parsed, name, event_type, gedcom_id = item[:7]
@@ -300,7 +251,6 @@ def build_issue_body(enriched_list, id2name, today_gregorian, distance_threshold
 
             event_name = get_translation(lang, event_type.lower())
 
-            # --- Emojis and Age ---
             emoji = ""
             age_str = ""
             if event_type == "BIRT":
@@ -319,9 +269,13 @@ def build_issue_body(enriched_list, id2name, today_gregorian, distance_threshold
                     )
                     key = "deceased_birthday_age_details_female" if gender == "F" else "deceased_birthday_age_details_male"
                     age_str = get_translation(lang, key, age_at_death=age_at_death, years_since_birth=years_since_birth)
-                elif birth_year or birth_hy:
+                elif birth_year or birth_hy or origin_hebrew_year:
                     emoji = "🎂"
-                    age = _elapsed_years(gregorian_date, birth_year, birth_hy)
+                    age = _elapsed_years(
+                        gregorian_date,
+                        birth_year,
+                        birth_hy if birth_hy is not None else origin_hebrew_year,
+                    )
                     age_str = get_translation(lang, "birthday_age", age=age)
                 else:
                     emoji = "🎂"
@@ -335,9 +289,10 @@ def build_issue_body(enriched_list, id2name, today_gregorian, distance_threshold
                 death_hy = details.get("death_hebrew_year")
                 gender = details.get("gender", "M")
 
-                if death_year or death_hy:
+                effective_death_hy = death_hy if death_hy is not None else origin_hebrew_year
+                if death_year or effective_death_hy:
                     years_since_death = _elapsed_years(
-                        gregorian_date, death_year, death_hy
+                        gregorian_date, death_year, effective_death_hy
                     )
                     if birth_year or birth_hy:
                         age_at_death = _age_at_death(birth_year, death_year, birth_hy, death_hy)
