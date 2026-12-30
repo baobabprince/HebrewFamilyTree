@@ -13,7 +13,7 @@ class TestGoogleContactsUtils(unittest.TestCase):
         note = "תאריך עברי: טו באייר"
         parsed = parse_hebrew_date_and_event_type_from_note(note)
         self.assertEqual(len(parsed), 1)
-        month_num, day, date_str, event_type, subject_name = parsed[0]
+        month_num, day, date_str, event_type, subject_name, _hy = parsed[0]
         self.assertEqual(month_num, 8) # Iyyar
         self.assertEqual(day, 15)
         self.assertEqual(date_str, "טו אייר")
@@ -23,7 +23,7 @@ class TestGoogleContactsUtils(unittest.TestCase):
         note = "יארצייט ג' בתשרי"
         parsed = parse_hebrew_date_and_event_type_from_note(note)
         self.assertEqual(len(parsed), 1)
-        month_num, day, date_str, event_type, subject_name = parsed[0]
+        month_num, day, date_str, event_type, subject_name, _hy = parsed[0]
         self.assertEqual(month_num, 1) # Tishrei
         self.assertEqual(day, 3)
         self.assertEqual(date_str, "ג תשרי")
@@ -33,7 +33,7 @@ class TestGoogleContactsUtils(unittest.TestCase):
         note = "יום נישואין: י בטבת"
         parsed = parse_hebrew_date_and_event_type_from_note(note)
         self.assertEqual(len(parsed), 1)
-        month_num, day, date_str, event_type, subject_name = parsed[0]
+        month_num, day, date_str, event_type, subject_name, _hy = parsed[0]
         self.assertEqual(month_num, 4) # Tevet
         self.assertEqual(day, 10)
         self.assertEqual(date_str, "י טבת")
@@ -43,16 +43,15 @@ class TestGoogleContactsUtils(unittest.TestCase):
         note = "שקד - כד מנחם אב תשעט"
         parsed = parse_hebrew_date_and_event_type_from_note(note)
         self.assertEqual(len(parsed), 1)
-        month_num, day, date_str, event_type, subject_name = parsed[0]
+        month_num, day, date_str, event_type, subject_name, _hy = parsed[0]
         self.assertEqual(month_num, 11) # Av
         self.assertEqual(day, 24)
         self.assertEqual(date_str, "כד אב")
         self.assertEqual(event_type, "BIRT")
         self.assertEqual(subject_name, "שקד")
+        self.assertEqual(_hy, 5779)
 
     def test_parse_hebrew_date_and_event_type_from_note_multiline_children(self):
-        # Subjects must appear on the same line as their date.
-        # Bare names on other lines must not inherit a neighboring date.
         note = (
             "א ניסן התש\"ן\n"
             "נטע\n"
@@ -62,7 +61,6 @@ class TestGoogleContactsUtils(unittest.TestCase):
         parsed = parse_hebrew_date_and_event_type_from_note(note)
         self.assertEqual(len(parsed), 3)
 
-        # Date-only line → no subject (attributed to the contact later)
         self.assertEqual(parsed[0][0], 7)  # Nisan
         self.assertEqual(parsed[0][1], 1)
         self.assertIsNone(parsed[0][4])
@@ -76,14 +74,11 @@ class TestGoogleContactsUtils(unittest.TestCase):
         self.assertEqual(parsed[2][4], "דרור")
 
     def test_bare_name_does_not_inherit_adjacent_date(self):
-        # Regression: אלישבע had no date but was assigned א טבת from a
-        # neighboring line in אחינעם מיוחס's contact note.
         note = "א טבת\nאלישבע\nשקד - כד מנחם אב"
         parsed = parse_hebrew_date_and_event_type_from_note(note)
         subjects = [p[4] for p in parsed]
         self.assertNotIn("אלישבע", subjects)
         self.assertIn("שקד", subjects)
-        # א טבת has no same-line subject
         tevet = [p for p in parsed if p[0] == 4 and p[1] == 1]
         self.assertEqual(len(tevet), 1)
         self.assertIsNone(tevet[0][4])
@@ -111,14 +106,14 @@ class TestGoogleContactsUtils(unittest.TestCase):
 
         events = get_upcoming_contact_events(target_hebrew_dates_map)
         self.assertEqual(len(events), 1)
-        greg_date, orig_str, name, event_type, resource_name, phone = events[0]
+        greg_date, orig_str, name, event_type, resource_name, phone, origin_hy = events[0]
         self.assertEqual(greg_date, date(2024, 8, 28))
         self.assertEqual(orig_str, "כד אב")
-        # Subject from the note is the event name; source contact is encoded in the id
         self.assertEqual(name, "שקד")
         self.assertEqual(event_type, "BIRT")
         self.assertEqual(resource_name, "people/c12345::אבנר בן זמרה")
         self.assertEqual(phone, "050-1234567")
+        self.assertEqual(origin_hy, 5779)
 
 if __name__ == '__main__':
     unittest.main()
