@@ -3,6 +3,7 @@ from urllib.parse import quote
 from gedcom.parser import Parser
 from .localization import get_translation
 from .phone_utils import format_tel_href
+from .hebcal_api import get_hebrew_year_from_api
 
 ANAFIM_BASE = "https://baobabprince.github.io/anafim/"
 
@@ -190,6 +191,37 @@ def _get_individual_details(individual_details, name, gedcom_id):
     return individual_details.get(name, {})
 
 
+
+def _elapsed_years(event_gregorian, start_gregorian_year=None, start_hebrew_year=None,
+                   event_hebrew_year=None):
+    """
+    Years elapsed from a start year to the event date.
+
+    Prefer Hebrew years when both sides are available (correct across
+    Gregorian leap years and Hebrew year boundaries). Fall back to
+    Gregorian year subtraction.
+    """
+    if start_hebrew_year is not None:
+        hy = event_hebrew_year
+        if hy is None and event_gregorian is not None:
+            hy = get_hebrew_year_from_api(event_gregorian)
+        if hy is not None:
+            return hy - start_hebrew_year
+    if start_gregorian_year is not None and event_gregorian is not None:
+        return event_gregorian.year - start_gregorian_year
+    return None
+
+
+def _age_at_death(birth_gregorian_year, death_gregorian_year,
+                  birth_hebrew_year=None, death_hebrew_year=None):
+    """Age at death in years; prefer Hebrew year difference."""
+    if birth_hebrew_year is not None and death_hebrew_year is not None:
+        return death_hebrew_year - birth_hebrew_year
+    if birth_gregorian_year is not None and death_gregorian_year is not None:
+        return death_gregorian_year - birth_gregorian_year
+    return None
+
+
 def build_issue_body(enriched_list, id2name, today_gregorian, distance_threshold, person_id, parser, individual_details, family_details, lang="he"):
     """
     Constructs the Markdown body for the GitHub issue.
@@ -275,17 +307,21 @@ def build_issue_body(enriched_list, id2name, today_gregorian, distance_threshold
                 details = _get_individual_details(individual_details, name, gedcom_id)
                 birth_year = details.get("birth_year")
                 death_year = details.get("death_year")
+                birth_hy = details.get("birth_hebrew_year")
+                death_hy = details.get("death_hebrew_year")
                 gender = details.get("gender", "M")
 
                 if death_year and birth_year:
                     emoji = "🕯️"
-                    age_at_death = death_year - birth_year
-                    years_since_birth = gregorian_date.year - birth_year
+                    age_at_death = _age_at_death(birth_year, death_year, birth_hy, death_hy)
+                    years_since_birth = _elapsed_years(
+                        gregorian_date, birth_year, birth_hy
+                    )
                     key = "deceased_birthday_age_details_female" if gender == "F" else "deceased_birthday_age_details_male"
                     age_str = get_translation(lang, key, age_at_death=age_at_death, years_since_birth=years_since_birth)
-                elif birth_year:
+                elif birth_year or birth_hy:
                     emoji = "🎂"
-                    age = gregorian_date.year - birth_year
+                    age = _elapsed_years(gregorian_date, birth_year, birth_hy)
                     age_str = get_translation(lang, "birthday_age", age=age)
                 else:
                     emoji = "🎂"
@@ -295,12 +331,16 @@ def build_issue_body(enriched_list, id2name, today_gregorian, distance_threshold
                 details = _get_individual_details(individual_details, name, gedcom_id)
                 birth_year = details.get("birth_year")
                 death_year = details.get("death_year")
+                birth_hy = details.get("birth_hebrew_year")
+                death_hy = details.get("death_hebrew_year")
                 gender = details.get("gender", "M")
 
-                if death_year:
-                    years_since_death = gregorian_date.year - death_year
-                    if birth_year:
-                        age_at_death = death_year - birth_year
+                if death_year or death_hy:
+                    years_since_death = _elapsed_years(
+                        gregorian_date, death_year, death_hy
+                    )
+                    if birth_year or birth_hy:
+                        age_at_death = _age_at_death(birth_year, death_year, birth_hy, death_hy)
                         key = "yahrzeit_age_details_female" if gender == "F" else "yahrzeit_age_details_male"
                         age_str = get_translation(lang, key, age_at_death=age_at_death, years_since_death=years_since_death)
                     else:
@@ -317,14 +357,17 @@ def build_issue_body(enriched_list, id2name, today_gregorian, distance_threshold
                 husband_death_year = family_info.get("husband_death_year")
                 wife_death_year = family_info.get("wife_death_year")
 
-                if marriage_year:
+                marriage_hy = family_info.get("marriage_hebrew_year")
+                if marriage_year or marriage_hy:
                     if husband_death_year or wife_death_year:
                         first_death_year = min(filter(None, [husband_death_year, wife_death_year]))
-                        if first_death_year >= marriage_year:
+                        if marriage_year and first_death_year >= marriage_year:
                             marriage_duration = first_death_year - marriage_year
                             age_str = get_translation(lang, "anniversary_deceased", marriage_duration=marriage_duration)
                     else:
-                        years_married = gregorian_date.year - marriage_year
+                        years_married = _elapsed_years(
+                            gregorian_date, marriage_year, marriage_hy
+                        )
                         age_str = get_translation(lang, "anniversary_married", years_married=years_married)
 
             linked_name = make_person_link(name, gedcom_id, phone=phone)
