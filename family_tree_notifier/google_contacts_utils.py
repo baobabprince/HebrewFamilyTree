@@ -44,6 +44,62 @@ _RELATIONSHIP_PREFIXES = (
 )
 
 
+# Gematria values for Hebrew year letters (without thousands marker)
+_GEMATRIA = {
+    'א': 1, 'ב': 2, 'ג': 3, 'ד': 4, 'ה': 5, 'ו': 6, 'ז': 7, 'ח': 8, 'ט': 9,
+    'י': 10, 'כ': 20, 'ך': 20, 'ל': 30, 'מ': 40, 'ם': 40, 'נ': 50, 'ן': 50,
+    'ס': 60, 'ע': 70, 'פ': 80, 'ף': 80, 'צ': 90, 'ץ': 90, 'ק': 100, 'ר': 200,
+    'ש': 300, 'ת': 400,
+}
+
+
+def _parse_hebrew_year_token(token):
+    """
+    Parse a Hebrew year token into an integer (e.g. 5779).
+
+    Accepts:
+      - decimal digits: "5779", "תשעט" style gematria, "התשעט", 'תשע"ט'
+    Returns None if not a year-like token.
+    """
+    if not token:
+        return None
+    raw = token.replace('"', '').replace("'", '').replace('׳', '').replace('״', '').strip()
+    if not raw:
+        return None
+    # Numeric 3–4 digit year
+    if raw.isdigit() and 3 <= len(raw) <= 4:
+        year = int(raw)
+        # Hebrew years are typically 5000–6000; bare 3-digit is the last digits
+        if year < 1000:
+            year += 5000
+        return year
+    # Strip leading ה (the / "ה'" prefix for "the year")
+    if raw.startswith('ה') and len(raw) > 1:
+        raw = raw[1:]
+    # Gematria: sum letter values, add 5000
+    total = 0
+    for ch in raw:
+        if ch not in _GEMATRIA:
+            return None
+        total += _GEMATRIA[ch]
+    if total <= 0 or total > 999:
+        return None
+    return 5000 + total
+
+
+def _extract_trailing_hebrew_year(words):
+    """
+    If the last token(s) look like a Hebrew year, return (year, words_without_year).
+    Otherwise (None, words).
+    """
+    if not words:
+        return None, words
+    year = _parse_hebrew_year_token(words[-1])
+    if year is not None:
+        return year, words[:-1]
+    return None, words
+
+
 def get_people_service():
     creds = None
     if os.path.exists('token.json'):
@@ -86,7 +142,7 @@ def get_people_service():
 def _strip_optional_hebrew_year(words):
     if not words:
         return words
-    last = words[-1].replace('\"', '').replace("'", "").replace('׳', '').replace('״', '')
+    last = words[-1].replace('"', '').replace("'", "").replace('׳', '').replace('״', '')
     if last.isdigit() and len(last) == 4:
         return words[:-1]
     if last.startswith('ת') and len(last) >= 3:
@@ -111,12 +167,12 @@ def _is_relationship_label(text):
 def _parse_month_day_only(text):
     words = _strip_optional_hebrew_year(text.split())
     for i, w in enumerate(words):
-        clean = w.replace('\"', '').replace("'", "").replace('׳', '')
+        clean = w.replace('"', '').replace("'", "").replace('׳', '')
         cand = clean[1:] if clean.startswith('ב') and len(clean) > 2 else clean
         if cand.upper() in HEBREW_MONTHS_MAP or clean in HEBREW_MONTHS_MAP:
             return True
         if i + 1 < len(words):
-            two = f"{words[i]} {words[i+1]}".replace('\"', '').replace("'", "").replace('׳', '')
+            two = f"{words[i]} {words[i+1]}".replace('"', '').replace("'", "").replace('׳', '')
             if two.upper() in HEBREW_MONTHS_MAP or two in HEBREW_MONTHS_MAP:
                 return True
     return False
@@ -146,12 +202,14 @@ def _parse_single_line_for_date(line_clean):
                 subject_name = left
                 break
 
-    words = _strip_optional_hebrew_year(date_part.split())
+    raw_words = date_part.split()
+    hebrew_year, words_no_year = _extract_trailing_hebrew_year(raw_words)
+    words = _strip_optional_hebrew_year(words_no_year)
     month_num = None
     month_idx = -1
 
     for i in range(len(words) - 1):
-        candidate_raw = f"{words[i]} {words[i+1]}".replace('\"', '').replace("'", "").replace('׳', '')
+        candidate_raw = f"{words[i]} {words[i+1]}".replace('"', '').replace("'", "").replace('׳', '')
         if candidate_raw.upper() in HEBREW_MONTHS_MAP:
             month_num = HEBREW_MONTHS_MAP[candidate_raw.upper()]
             month_idx = i
@@ -163,7 +221,7 @@ def _parse_single_line_for_date(line_clean):
 
     if month_num is None:
         for i in range(len(words)):
-            clean_word = words[i].replace('\"', '').replace("'", "").replace('׳', '')
+            clean_word = words[i].replace('"', '').replace("'", "").replace('׳', '')
             candidate_clean = clean_word[1:] if clean_word.startswith("ב") and len(clean_word) > 2 else clean_word
             if candidate_clean.upper() in HEBREW_MONTHS_MAP:
                 month_num = HEBREW_MONTHS_MAP[candidate_clean.upper()]
@@ -180,7 +238,7 @@ def _parse_single_line_for_date(line_clean):
     day = 1
     day_idx = month_idx - 1
     if month_idx > 0:
-        day_candidate_str = words[month_idx - 1].replace('\"', '').replace("'", "").replace('׳', '').replace(',', '').strip()
+        day_candidate_str = words[month_idx - 1].replace('"', '').replace("'", "").replace('׳', '').replace(',', '').strip()
         if day_candidate_str in HEBREW_DAY_TO_NUM:
             day = HEBREW_DAY_TO_NUM[day_candidate_str]
         else:
@@ -201,7 +259,7 @@ def _parse_single_line_for_date(line_clean):
 
     hebrew_month_name = HEBREW_MONTH_NAMES_FULL.get(month_num, "")
     formatted_hebrew_date = f"{get_hebrew_day_string(day)} {hebrew_month_name}"
-    return (month_num, day, formatted_hebrew_date, event_type, subject_name)
+    return (month_num, day, formatted_hebrew_date, event_type, subject_name, hebrew_year)
 
 
 def _parse_gregorian_partial_date(line_clean):
@@ -271,8 +329,8 @@ def parse_hebrew_date_and_event_type_from_note(note_text):
     for line in lines:
         parsed = _parse_single_line_for_date(line)
         if parsed:
-            month_num, day, formatted_date, event_type, subject_name = parsed
-            results.append((month_num, day, formatted_date, event_type, subject_name))
+            month_num, day, formatted_date, event_type, subject_name, hebrew_year = parsed
+            results.append((month_num, day, formatted_date, event_type, subject_name, hebrew_year))
     return results
 
 
@@ -307,7 +365,7 @@ def get_upcoming_contact_events(target_hebrew_dates_map):
     contact_events = []
     seen = set()
 
-    def _add(gdate, label, display_name, event_type, resource_name, source_contact=None, phone=None):
+    def _add(gdate, label, display_name, event_type, resource_name, source_contact=None, phone=None, origin_hebrew_year=None):
         id_field = resource_name
         if source_contact and source_contact != display_name:
             id_field = f"{resource_name}::{source_contact}"
@@ -315,7 +373,7 @@ def get_upcoming_contact_events(target_hebrew_dates_map):
         if key in seen:
             return
         seen.add(key)
-        contact_events.append((gdate, label, display_name, event_type, id_field, phone or ""))
+        contact_events.append((gdate, label, display_name, event_type, id_field, phone or "", origin_hebrew_year))
 
     try:
         page_token = None
@@ -336,14 +394,14 @@ def get_upcoming_contact_events(target_hebrew_dates_map):
                 for bio in person.get('biographies', []) or []:
                     note = bio.get('value', '')
                     for item in parse_hebrew_date_and_event_type_from_note(note):
-                        month_num, day, formatted_date_str, event_type, subject_name = item
+                        month_num, day, formatted_date_str, event_type, subject_name, origin_hy = item
                         hebrew_key = (month_num, day)
                         if hebrew_key in target_hebrew_dates_map:
                             gdate = target_hebrew_dates_map[hebrew_key]
                             if subject_name and not _is_relationship_label(subject_name):
-                                _add(gdate, formatted_date_str, subject_name, event_type, resource_name, source_contact=contact_name, phone=phone)
+                                _add(gdate, formatted_date_str, subject_name, event_type, resource_name, source_contact=contact_name, phone=phone, origin_hebrew_year=origin_hy)
                             else:
-                                _add(gdate, formatted_date_str, contact_name, event_type, resource_name, phone=phone)
+                                _add(gdate, formatted_date_str, contact_name, event_type, resource_name, phone=phone, origin_hebrew_year=origin_hy)
 
                     for month, day, event_type, subject_name in parse_gregorian_partial_dates_from_note(note):
                         for gdate in _match_gregorian_month_day(target_hebrew_dates_map, month, day):
