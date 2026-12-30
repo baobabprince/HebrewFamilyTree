@@ -51,6 +51,23 @@ class TestGoogleContactsUtils(unittest.TestCase):
         self.assertEqual(subject_name, "שקד")
         self.assertEqual(_hy, 5779)
 
+    def test_parse_hebrew_year_with_gershayim(self):
+        # Common printed form: letters with " before the last letter
+        note = 'שקד - כד מנחם אב תשע"ט'
+        parsed = parse_hebrew_date_and_event_type_from_note(note)
+        self.assertEqual(len(parsed), 1)
+        month_num, day, date_str, event_type, subject_name, hy = parsed[0]
+        self.assertEqual(month_num, 11)
+        self.assertEqual(day, 24)
+        self.assertEqual(subject_name, "שקד")
+        self.assertEqual(hy, 5779)
+
+    def test_parse_hebrew_year_with_hebrew_gershayim(self):
+        note = "דרור - טו ניסן תשפ״ב"
+        parsed = parse_hebrew_date_and_event_type_from_note(note)
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0][5], 5782)
+
     def test_parse_hebrew_date_and_event_type_from_note_multiline_children(self):
         note = (
             "א ניסן התש\"ן\n"
