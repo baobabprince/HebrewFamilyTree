@@ -238,7 +238,10 @@ def main():
     enriched = []
     for item in relevant_upcoming_dates:
         phone = ""
-        if len(item) >= 6:
+        origin_hebrew_year = None
+        if len(item) >= 7:
+            gregorian_date, original_date_str_parsed, name, event_type, gedcom_id, phone, origin_hebrew_year = item[:7]
+        elif len(item) >= 6:
             gregorian_date, original_date_str_parsed, name, event_type, gedcom_id, phone = item[:6]
         else:
             gregorian_date, original_date_str_parsed, name, event_type, gedcom_id = item[:5]
@@ -263,7 +266,7 @@ def main():
                 if dist_single is not None:
                     dist, path = dist_single, path_single
 
-        enriched.append((dist, path, gregorian_date, original_date_str_parsed, name, event_type, gedcom_id, phone))
+        enriched.append((dist, path, gregorian_date, original_date_str_parsed, name, event_type, gedcom_id, phone, origin_hebrew_year))
 
     parasha = get_parasha_for_week(today_gregorian, lang, num_days)
     if event_type_filter == "DEAT":
