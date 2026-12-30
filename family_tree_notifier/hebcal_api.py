@@ -11,10 +11,15 @@ HEBREW_MONTH_NUM_TO_ENGLISH_NAME = {
     7: "Nisan", 8: "Iyyar", 9: "Sivan", 10: "Tamuz", 11: "Av", 12: "Elul",
 }
 
+# Cache: gregorian date -> hebrew year (avoids repeated API calls in one run)
+_hebrew_year_cache = {}
+
+
 def get_hebrew_date_from_api(gregorian_date_obj):
     """
     Fetches the Hebrew date for a given Gregorian date using Hebcal API.
     Returns (hebrew_month_num, hebrew_day) or None on failure.
+    Also caches the Hebrew year for age calculations.
     """
     params = {
         "cfg": "json",
@@ -23,29 +28,35 @@ def get_hebrew_date_from_api(gregorian_date_obj):
         "gd": gregorian_date_obj.day,
         "tzid": "Asia/Jerusalem"
     }
-    
+
     try:
         headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
         }
         response = requests.get(HEBCAL_API_BASE_URL, params=params, timeout=10, allow_redirects=False, headers=headers)
-        
+
         if response.is_redirect:
             logging.error(f"Hebcal API converter redirected for Gregorian date {gregorian_date_obj}. This usually means the date is invalid or not found.")
             return None
 
-        response.raise_for_status() # This will raise an exception for 4xx or 5xx errors
-        
+        response.raise_for_status()
+
         data = response.json()
-        
+
         logging.debug(f"API response for {gregorian_date_obj}:\n{json.dumps(data, indent=2)}")
-        
+
+        if "hy" in data:
+            try:
+                _hebrew_year_cache[gregorian_date_obj] = int(data["hy"])
+            except (TypeError, ValueError):
+                pass
+
         if "hm" in data and "hd" in data:
             hebrew_month_name = data["hm"]
             hebrew_day = int(data["hd"])
 
             hebrew_month_num = HEBCAL_FULL_MONTH_NAMES_TO_NUM.get(hebrew_month_name)
-            
+
             if hebrew_month_num is not None:
                 logging.debug(f"Converted Hebrew month name '{hebrew_month_name}' to number {hebrew_month_num}")
                 return (hebrew_month_num, hebrew_day)
@@ -55,13 +66,27 @@ def get_hebrew_date_from_api(gregorian_date_obj):
         else:
             logging.error(f"API response missing 'hm' or 'hd' keys for {gregorian_date_obj}: {data}")
             return None
-            
+
     except requests.exceptions.RequestException as e:
         logging.error(f"Error fetching Hebrew date from Hebcal API for {gregorian_date_obj}: {e}")
         return None
     except json.JSONDecodeError:
         logging.error(f"Error decoding JSON from Hebcal API for {gregorian_date_obj}. Response: {response.text[:200]}...")
         return None
+
+
+def get_hebrew_year_from_api(gregorian_date_obj):
+    """
+    Return the Hebrew year for a Gregorian date.
+    Uses the in-run cache populated by get_hebrew_date_from_api when possible.
+    """
+    if gregorian_date_obj in _hebrew_year_cache:
+        return _hebrew_year_cache[gregorian_date_obj]
+
+    # Trigger a fetch (also fills month/day path callers)
+    get_hebrew_date_from_api(gregorian_date_obj)
+    return _hebrew_year_cache.get(gregorian_date_obj)
+
 
 def get_hebrew_date_range_api(start_gregorian_date, num_days):
     """
@@ -203,14 +228,14 @@ def get_parasha_for_week(start_date, lang="he", num_days=7):
                     return item.get("hebrew", "")
                 else:
                     return item.get("title", "")
-        
+
         logging.warning("No Parasha found in Hebcal API response for the upcoming week.")
         return ""
 
     except (requests.exceptions.RequestException, json.JSONDecodeError) as e:
         logging.error(f"Error fetching Parasha from Hebcal API: {e}")
         return ""
-        
+
 def get_gregorian_date_from_hebrew_api(hebrew_year, hebrew_month_num, hebrew_day, context=""):
     """
     Converts a Hebrew date to a Gregorian year using the Hebcal API.
