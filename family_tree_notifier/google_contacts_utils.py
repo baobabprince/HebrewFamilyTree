@@ -53,28 +53,41 @@ _GEMATRIA = {
 }
 
 
+def _normalize_hebrew_year_token(token):
+    """Strip quotes/gershayim/geresh so תשע\"ט / תשע״ט / תשע''ט → תשעט."""
+    if not token:
+        return ""
+    # Common quote-like marks used inside Hebrew years
+    for ch in (
+        '"', "'", '׳', '״', '″', '“', '”', '„', '‟',
+        '`', '´', '′', '‛',
+    ):
+        token = token.replace(ch, '')
+    return token.strip()
+
+
 def _parse_hebrew_year_token(token):
     """
     Parse a Hebrew year token into an integer (e.g. 5779).
 
     Accepts:
-      - decimal digits: "5779", "תשעט" style gematria, "התשעט", 'תשע"ט'
+      - digits: 5779, 779
+      - gematria: תשעט, תשע\"ט, תשע״ט, התשעט, ה'תשע\"ט
     Returns None if not a year-like token.
     """
     if not token:
         return None
-    raw = token.replace('"', '').replace("'", '').replace('׳', '').replace('״', '').strip()
+    raw = _normalize_hebrew_year_token(token)
     if not raw:
         return None
     # Numeric 3–4 digit year
     if raw.isdigit() and 3 <= len(raw) <= 4:
         year = int(raw)
-        # Hebrew years are typically 5000–6000; bare 3-digit is the last digits
         if year < 1000:
             year += 5000
         return year
-    # Strip leading ה (the / "ה'" prefix for "the year")
-    if raw.startswith('ה') and len(raw) > 1:
+    # Strip leading ה (התשעט / ה'תשע\"ט after quote removal)
+    if raw.startswith('ה') and len(raw) > 1 and raw[1] in _GEMATRIA:
         raw = raw[1:]
     # Gematria: sum letter values, add 5000
     total = 0
@@ -142,12 +155,8 @@ def get_people_service():
 def _strip_optional_hebrew_year(words):
     if not words:
         return words
-    last = words[-1].replace('"', '').replace("'", "").replace('׳', '').replace('״', '')
-    if last.isdigit() and len(last) == 4:
-        return words[:-1]
-    if last.startswith('ת') and len(last) >= 3:
-        return words[:-1]
-    if last.startswith('הת') and len(last) >= 4:
+    # Reuse year parser: if last token is a year, drop it
+    if _parse_hebrew_year_token(words[-1]) is not None:
         return words[:-1]
     return words
 
