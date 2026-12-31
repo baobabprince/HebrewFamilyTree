@@ -412,10 +412,9 @@ class TestGedcomUtils(unittest.TestCase):
         name = "Test Person"
         event_type = "Birth"
         
-        greg_year = process_event(mock_event_element, name, dates, event_type)
+        greg_year, _hebrew_year = process_event(mock_event_element, name, dates, event_type)
         
-        # Expecting the Hebrew year as Gregorian if no explicit Gregorian year is provided
-        self.assertEqual(greg_year, 5785)
+        self.assertEqual(_hebrew_year, 5785)
         self.assertEqual(len(dates), 1)
         self.assertEqual(dates[0][0], 3) # KISLEV is 3rd Hebrew month
         self.assertEqual(dates[0][1], 15)
@@ -472,7 +471,7 @@ class TestGedcomUtils(unittest.TestCase):
         name = "Test Person"
         event_type = "Death"
         
-        greg_year = process_event(mock_event_element, name, dates, event_type)
+        greg_year, _hebrew_year = process_event(mock_event_element, name, dates, event_type)
         
         self.assertEqual(greg_year, 2024)
         self.assertEqual(len(dates), 1)
@@ -495,9 +494,9 @@ class TestGedcomUtils(unittest.TestCase):
         name = "Test Person"
         event_type = "Birth"
         
-        greg_year = process_event(mock_event_element, name, dates, event_type)
+        greg_year, _hebrew_year = process_event(mock_event_element, name, dates, event_type)
         
-        self.assertEqual(greg_year, 5785) # Expect Hebrew year as Gregorian
+        self.assertEqual(_hebrew_year, 5785)
         self.assertEqual(len(dates), 1)
         self.assertEqual(dates[0][0], 61) # ADAR I is 61st Hebrew month (internal representation)
         self.assertEqual(dates[0][1], 1) # Defaults to day 1
@@ -518,7 +517,7 @@ class TestGedcomUtils(unittest.TestCase):
         name = "Test Person"
         event_type = "Birth"
         
-        greg_year = process_event(mock_event_element, name, dates, event_type)
+        greg_year, _hebrew_year = process_event(mock_event_element, name, dates, event_type)
         
         self.assertEqual(greg_year, 1900)
         self.assertEqual(len(dates), 0) # Should not add Gregorian-only dates to 'dates' list
@@ -537,7 +536,7 @@ class TestGedcomUtils(unittest.TestCase):
         name = "Test Person"
         event_type = "Birth"
         
-        greg_year = process_event(mock_event_element, name, dates, event_type)
+        greg_year, _hebrew_year = process_event(mock_event_element, name, dates, event_type)
         
         self.assertEqual(greg_year, None)
         self.assertEqual(len(dates), 0)
@@ -556,7 +555,7 @@ class TestGedcomUtils(unittest.TestCase):
         name = "Test Person"
         event_type = "Birth"
         
-        greg_year = process_event(mock_event_element, name, dates, event_type)
+        greg_year, _hebrew_year = process_event(mock_event_element, name, dates, event_type)
         
         self.assertEqual(greg_year, None)
         self.assertEqual(len(dates), 0)
@@ -575,9 +574,9 @@ class TestGedcomUtils(unittest.TestCase):
         name = "Test Person"
         event_type = "Birth"
 
-        greg_year = process_event(mock_event_element, name, dates, event_type)
+        greg_year, _hebrew_year = process_event(mock_event_element, name, dates, event_type)
 
-        self.assertEqual(greg_year, 5780)
+        self.assertEqual(_hebrew_year, 5780)
         self.assertEqual(len(dates), 1)
         self.assertEqual(dates[0][0], 9)  # SIVAN is 9th Hebrew month
         self.assertEqual(dates[0][1], 10)
@@ -598,9 +597,9 @@ class TestGedcomUtils(unittest.TestCase):
         name = "Test Person"
         event_type = "Birth"
 
-        greg_year = process_event(mock_event_element, name, dates, event_type)
+        greg_year, _hebrew_year = process_event(mock_event_element, name, dates, event_type)
 
-        self.assertEqual(greg_year, 5780)
+        self.assertEqual(_hebrew_year, 5780)
         self.assertEqual(len(dates), 1) # Should only process the first part
         self.assertEqual(dates[0][0], 9)  # SIVAN is 9th Hebrew month
         self.assertEqual(dates[0][1], 10)

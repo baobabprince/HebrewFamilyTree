@@ -66,19 +66,34 @@ def _normalize_hebrew_year_token(token):
     return token.strip()
 
 
+def _is_hebrew_month_token(token):
+    """True if token is a known month name (optional leading ב)."""
+    if not token:
+        return False
+    clean = _normalize_hebrew_year_token(token)
+    candidates = [clean, clean.upper()]
+    if clean.startswith('ב') and len(clean) > 2:
+        rest = clean[1:]
+        candidates.extend([rest, rest.upper()])
+    for candidate in candidates:
+        if candidate in HEBREW_MONTHS_MAP or candidate.upper() in HEBREW_MONTHS_MAP:
+            return True
+    return False
+
+
 def _parse_hebrew_year_token(token):
     """
     Parse a Hebrew year token into an integer (e.g. 5779).
 
-    Accepts:
-      - digits: 5779, 779
-      - gematria: תשעט, תשע\"ט, תשע״ט, התשעט, ה'תשע\"ט
-    Returns None if not a year-like token.
+    Accepts digits (5779, 779) and gematria (תשעט, תשע"ט, התשעט).
+    Month names must not be treated as years.
     """
     if not token:
         return None
     raw = _normalize_hebrew_year_token(token)
     if not raw:
+        return None
+    if _is_hebrew_month_token(token) or _is_hebrew_month_token(raw):
         return None
     # Numeric 3–4 digit year
     if raw.isdigit() and 3 <= len(raw) <= 4:
@@ -89,7 +104,9 @@ def _parse_hebrew_year_token(token):
     # Strip leading ה (התשעט / ה'תשע\"ט after quote removal)
     if raw.startswith('ה') and len(raw) > 1 and raw[1] in _GEMATRIA:
         raw = raw[1:]
-    # Gematria: sum letter values, add 5000
+    # Practical years 5700–5999 always include ת (400).
+    if 'ת' not in raw:
+        return None
     total = 0
     for ch in raw:
         if ch not in _GEMATRIA:
