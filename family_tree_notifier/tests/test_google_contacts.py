@@ -19,6 +19,10 @@ class TestGoogleContactsUtils(unittest.TestCase):
         self.assertEqual(date_str, "טו אייר")
         self.assertEqual(event_type, "BIRT")
 
+    def test_month_names_without_year_are_not_treated_as_years(self):
+        parsed = parse_hebrew_date_and_event_type_from_note("טו אב\nטו ניסן")
+        self.assertEqual([(item[0], item[1]) for item in parsed], [(11, 15), (7, 15)])
+
     def test_parse_hebrew_date_and_event_type_from_note_yahrzeit(self):
         note = "יארצייט ג' בתשרי"
         parsed = parse_hebrew_date_and_event_type_from_note(note)
